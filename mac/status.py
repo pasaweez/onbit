@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pyserial", "pillow", "pyobjc-framework-Cocoa"]
+# dependencies = ["pyserial", "pillow", "pyobjc-framework-Cocoa", "pyobjc-framework-CoreText"]
 # ///
 """Shows T3 Code threads that wait for the owner, and the home server, on an M5Stack.
 
@@ -178,7 +178,7 @@ def amount(n):
 
 
 def usage(now, path=USAGE):
-    """(tokens, note) for today, from the file T3 Code keeps for its usage page, or None.
+    """One line about today, from the file T3 Code keeps for its usage page, or None.
     The dollars are T3's estimate at API prices, not a bill. T3 decides when to refresh the file."""
     try:
         s = max((e["summary"] for e in json.loads(path.read_text())["entries"]), key=lambda s: s["readAt"])
@@ -192,7 +192,7 @@ def usage(now, path=USAGE):
     if not tokens:
         return None
     old = (now.astimezone() - read).total_seconds() > 1800
-    return f"{amount(tokens)} tokens", f"at {read:%H:%M}" if old else f"${cost:,.0f} at API rates"
+    return f"{amount(tokens)} tokens today, " + (f"at {read:%H:%M}" if old else f"${cost:,.0f} at API rates")
 
 
 def ago(s):
@@ -205,36 +205,52 @@ def scroll(top, button, total):
     return 0 if button == "B" else max(0, min(top, total - ROWS))
 
 
+FONTS = pathlib.Path(__file__).parent / "fonts"
+BIG, SMALL, OTHER = ("Tiny5-Regular", 32), ("Tiny5-Regular", 16), ("Thonburi", 21)  # a dot is 4x4 or 2x2 pixels, on the grid of the scene
+
+
 class Page:
-    """A small picture drawn by macOS, because it sets Thai marks right."""
+    """A small picture in a pixel font. macOS draws it, because it sets the marks of a Thai title right."""
+    fonts = None
 
     def __init__(self, h, night, bg="sky", w=320):
         import AppKit as A
         self.A, self.h, self.colors = A, h, COLORS[night]
+        if not Page.fonts:
+            import CoreText
+            for f in FONTS.glob("*.ttf"):
+                CoreText.CTFontManagerRegisterFontsForURL(A.NSURL.fileURLWithPath_(str(f.resolve())), CoreText.kCTFontManagerScopeProcess, None)
+            Page.fonts = {f: A.NSFont.fontWithName_size_(*f) for f in (BIG, SMALL, OTHER)}
+            assert all(Page.fonts.values()), f"no fonts in {FONTS}"
         self.rep = A.NSBitmapImageRep.alloc().initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(
             None, w, h, 8, 4, True, False, A.NSDeviceRGBColorSpace, 0, 0)
         self.ctx = A.NSGraphicsContext.graphicsContextWithBitmapImageRep_(self.rep)
+        self.ctx.setShouldAntialias_(False)
         self.box(0, 0, w, h, bg)
 
     def color(self, n):
         r, g, b = bytes.fromhex(self.colors[n])
         return self.A.NSColor.colorWithDeviceRed_green_blue_alpha_(r / 255, g / 255, b / 255, 1)
 
-    def box(self, x, y, w, h, c, r=0):
+    def box(self, x, y, w, h, c):
         self.A.NSGraphicsContext.setCurrentContext_(self.ctx)
         self.color(c).set()
-        self.A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(((x, self.h - y - h), (w, h)), r, r).fill()
+        self.A.NSRectFill(((x, self.h - y - h), (w, h)))
 
-    def text(self, s, x, y, w, h, size, c, bold=False, align="left"):
+    def text(self, s, x, base, w, font, c, align="left"):
+        """One line. base is the y of the line that the letters stand on."""
         A = self.A
         A.NSGraphicsContext.setCurrentContext_(self.ctx)
-        st = A.NSMutableParagraphStyle.alloc().init()
-        st.setLineBreakMode_(A.NSLineBreakByTruncatingTail)
-        st.setAlignment_({"left": A.NSTextAlignmentLeft, "right": A.NSTextAlignmentRight, "center": A.NSTextAlignmentCenter}[align])
-        # A narrow face gives big letters on a small screen. macOS adds a Thai font for a Thai title.
-        font = A.NSFont.fontWithName_size_("AvenirNextCondensed-" + ("Bold" if bold else "DemiBold"), size)
-        A.NSString.stringWithString_(s).drawInRect_withAttributes_(((x, self.h - y - h), (w, h)), {
-            A.NSFontAttributeName: font, A.NSForegroundColorAttributeName: self.color(c), A.NSParagraphStyleAttributeName: st})
+        if font == BIG and not s.isascii():  # the pixel font has no Thai
+            font = OTHER
+        at = {A.NSFontAttributeName: self.fonts[font], A.NSForegroundColorAttributeName: self.color(c)}
+        width = lambda t: A.NSString.stringWithString_(t).sizeWithAttributes_(at).width
+        if width(s) > w:
+            while s and width(s.rstrip(" ,") + "..") > w:
+                s = s[:-1]
+            s = s.rstrip(" ,") + ".."
+        x += {"left": 0, "right": w - width(s), "center": (w - width(s)) / 2}[align]
+        A.NSString.stringWithString_(s).drawWithRect_options_attributes_context_(((round(x / 2) * 2, self.h - base), (w, 0)), 0, at, None)
 
     def png(self):
         from PIL import Image
@@ -255,30 +271,37 @@ def count(n, word):
 def header(p, items, srv, subs=0, error=None):
     waiting = [i for i in items if i[0] != "running"]
     running = len(items) - len(waiting)
-    head = "Can't read T3 Code" if error else f"{len(waiting)} waiting" if waiting else "All clear"
-    p.text(head, 10, 3, 170, 32, 23, "red" if error or any(i[0] == "ask" for i in items) else "amber" if waiting else "green", True)
-    if (running or subs) and not error:  # what works now
-        p.text(count(running, "session"), 112, 1, 72, 19, 14, "blue", True)
-        p.text(count(subs, "subagent"), 112, 17, 72, 19, 14, "blue", True)
-    p.text(clock(), 236, 3, 74, 32, 23, "text", True, "right")
-    p.text(srv[1], 184, 9, 64, 24, 14, "red" if srv[0] == "red" else "dim", align="right")
+    c = "red" if error or any(i[0] == "ask" for i in items) else "amber" if waiting else "green"
+    if waiting and not error:
+        n = str(len(waiting))
+        p.text(n, 10, 28, 40, BIG, c)
+        p.text("waiting", 14 + 16 * len(n), 28, 60, SMALL, c)
+    else:
+        p.text("No T3 Code data" if error else "All clear", 10, 28, 220, SMALL if error else BIG, c)
+    if not error and srv[0] != "green":  # good news about the sites is no news
+        p.text(srv[1], 142, 28, 92, SMALL, "red" if srv[0] == "red" else "dim")
+    elif (running or subs) and not error:  # what works now
+        p.text(count(running, "session"), 142, 16, 92, SMALL, "blue")
+        p.text(count(subs, "subagent"), 142, 30, 92, SMALL, "blue")
+    p.text(clock(), 236, 28, 74, BIG, "text", "right")
 
 
 def draw_list(items, srv, error=None, top=0, night=False, subs=0):
     p = Page(240, night)
     header(p, items, srv, subs, error)
     if error:
-        p.text(error, 10, 60, 300, 40, 16, "dim")
+        p.text(error, 10, 70, 300, SMALL, "dim")
     for n, (kind, title, age, *_) in enumerate(items[top:top + ROWS]):
-        y = 42 + n * 45
+        y = 42 + n * 44
         c, label = KIND[kind]
-        p.box(10, y + 4, 5, 35, c)
-        p.text(short(title), 24, y - 1, 288, 27, 20, "dim" if kind in ("seen", "running") else "text", True)
-        p.text(f"{label}, {ago(age)}", 24, y + 21, 288, 21, 14.5, c if kind in ("ask", "failed", "new") else "dim")
+        p.box(10, y, 4, 38, c)
+        p.text(short(title), 22, y + 20, 288, BIG, "dim" if kind in ("seen", "running") else "text")
+        p.text(f"{label}, {ago(age)}", 22, y + 38, 288, SMALL, c if kind in ("ask", "failed", "new") else "dim")
     if len(items) > ROWS:  # hints sit above the board's A and C buttons
-        p.text("▲", 45, 222, 40, 17, 11, "text" if top else "line", align="center")
-        p.text(f"{top + 1} to {min(top + ROWS, len(items))} of {len(items)}", 100, 219, 120, 20, 14, "dim", align="center")
-        p.text("▼", 235, 222, 40, 17, 11, "text" if top + ROWS < len(items) else "line", align="center")
+        for x, way, on in ((64, 1, top), (254, -1, top + ROWS < len(items))):
+            for k in range(4):
+                p.box(x - 2 * k, 226 + (2 * k if way > 0 else 6 - 2 * k), 2 + 4 * k, 2, "text" if on else "line")
+        p.text(f"{top + 1} to {min(top + ROWS, len(items))} of {len(items)}", 100, 234, 120, SMALL, "dim", "center")
     return p.png()
 
 
@@ -290,11 +313,10 @@ def draw_head(items, srv, night=False, subs=0):
 
 def draw_foot(line, small, muted, used=None, night=False):
     p = Page(62, night, "ground")
-    p.text(line, 12, 1, 186 if used else 296, 32, 23, "text", True)
-    p.text("Sound off, hold B" if muted else small, 12, 31, 186 if used else 296, 24, 16, "soft")
+    p.text(line, 12, 24, 296, BIG, "text")
+    p.text("Sound off, hold B" if muted else small, 12, 40, 296, SMALL, "soft")
     if used:
-        p.text(used[0], 200, 6, 110, 26, 18, "text", True, "right")
-        p.text(used[1], 200, 32, 110, 22, 14.5, "soft", align="right")
+        p.text(used, 12, 56, 296, SMALL, "text")
     return p.png()
 
 
@@ -472,9 +494,9 @@ def test():
             f.write_text(json.dumps({"entries": [{"summary": {"readAt": read.isoformat(), "buckets": [{"day": day, "totals": t, "costUsd": 12.4}]}}]}))
         assert usage(now, f) is None
         put("2026-01-01", now)
-        assert usage(now, f) == ("4.0M tokens", "$12 at API rates")
+        assert usage(now, f) == "4.0M tokens today, $12 at API rates"
         put("2026-01-01", now.replace(hour=9))
-        assert usage(now, f) == ("4.0M tokens", "at 09:00")  # old numbers say how old they are
+        assert usage(now, f) == "4.0M tokens today, at 09:00"  # old numbers say how old they are
         put("2025-12-31", now)
         assert usage(now, f) is None  # nothing for today is not zero
     class Port:  # a button that comes before the answer is kept

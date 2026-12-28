@@ -1,6 +1,6 @@
 """Draw the full screen on a Mac, no board needed: scene.h moves the robot, status.py draws the text.
 
-  uv run --with pyserial --with pillow --with pyobjc-framework-Cocoa --no-project python tools/film.py
+  uv run --with pyserial --with pillow --with pyobjc-framework-Cocoa --with pyobjc-framework-CoreText --no-project python tools/film.py
 
 Writes docs/moods.png, docs/wanderbit.gif, and docs/sessions.gif. Needs clang++ and ffmpeg."""
 import io, pathlib, subprocess, sys
@@ -18,7 +18,7 @@ ITEMS = [("running", "Operation Paper Boat: demo", 60, "a", "running", None), ("
          ("seen", "Operation Slow River: demo", 9999, "c", "completed", "t")]
 NAMES = "Paper Boat", "Blue Kite", "Long Road", "Red Fox", "Cold Lake", "Tin Drum"
 SUBS = 3
-USED = ("42.6M tokens", "$24 at API rates")  # example numbers
+USED = "42.6M tokens today, $24 at API rates"  # example numbers
 
 
 def film(night, part, *steps, ms=50):

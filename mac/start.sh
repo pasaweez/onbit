@@ -7,5 +7,5 @@ APP="$HOME/Library/Application Support/wanderbit"
 LOG="$HOME/Library/Logs/wanderbit.log"
 launchctl remove wanderbit 2>/dev/null
 pkill -f "wanderbit/status.py"; sleep 2
-mkdir -p "$APP" && cp "$S/status.py" "$APP/status.py"
+mkdir -p "$APP" && cp -R "$S/status.py" "$S/fonts" "$APP/"
 launchctl submit -l wanderbit -o "$LOG" -e "$LOG" -- "$(command -v uv)" run "$APP/status.py"

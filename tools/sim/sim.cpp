@@ -14,7 +14,7 @@ int main(int argc, char** argv) {
     forced = act;
     for (const uint32_t end = simNow + seconds * 1000; simNow < end; simNow += step) {
       drawMascot((Mood)m, since);
-      for (auto& row : stage.px) for (uint8_t p : row) {
+      for (uint8_t two : stage.bytes) for (int p : {two >> 4, two & 15}) {
         const uint32_t c = stage.pal[p];
         putchar(c >> 16); putchar(c >> 8 & 255); putchar(c & 255);
       }
