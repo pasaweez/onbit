@@ -1,0 +1,145 @@
+// Status screen for M5Stack Gray. The Mac draws; this only shows PNG frames.
+// Protocol at 230400 baud: "IMG <bytes> <crc32 hex> <y>\n" + PNG, or "PING\n".
+// "MOOD work" shows the mascot between the header and the speech box; "MOOD off" hides it.
+// "SHOT" sends the mascot picture back: "SHOT <bytes>\n" + 4-bit pixels.
+// "SND ask 180" and "SND done 180" play a tune at that volume (0 to 255).
+// Sends "BTN A", "BTN B" or "BTN C" on a press, "BTN M" when B is held.
+// Replies "OK" or "ERR <why>". With no message for 30 s it says so, so an old
+// green screen can never pass for a live one.
+#include <M5Unified.h>
+#include <esp_rom_crc.h>
+#include "mascot.h"
+
+static const size_t MAX_PNG = 60000;
+static const uint32_t STALE_MS = 30000;
+static uint32_t lastMsg;
+static bool stale;
+static Mood mood = OFF, local = OFF;  // local: a short reaction to a touch or a shake
+static uint32_t moodAt, localUntil, frameAt;
+
+static void notice(const char* a, const char* b) {
+  mood = OFF;
+  M5.Display.fillScreen(TFT_BLACK);
+  M5.Display.setTextColor(TFT_ORANGE, TFT_BLACK);
+  M5.Display.setTextDatum(middle_center);
+  M5.Display.drawString(a, 160, 105);
+  M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+  M5.Display.drawString(b, 160, 140);
+}
+
+// The two tunes and the glass sound come from tiny-pal (web/sounds.js),
+// Copyright (c) 2026 pengpal, MIT License: https://github.com/pengpal/tiny-pal
+struct Note { float hz, at, len; };
+static const Note TUNE_ASK[] = {{783.99f, 0, .5f}, {1174.66f, .15f, .7f}, {783.99f, .56f, .5f}, {1174.66f, .71f, 1.2f}};
+static const Note TUNE_DONE[] = {{659.26f, 0, .5f}, {783.99f, .11f, .6f}, {1046.50f, .24f, 1.4f}};
+static const int RATE = 12000;
+static int16_t* tune;
+
+static void stopTune() {
+  if (!tune) return;
+  M5.Speaker.stop();
+  M5.Speaker.end();  // also stops the idle hiss
+  free(tune);
+  tune = nullptr;
+}
+
+static bool play(const Note* notes, int count, uint8_t volume) {
+  stopTune();
+  const size_t n = (notes[count - 1].at + notes[count - 1].len) * RATE;
+  tune = (int16_t*)calloc(n, sizeof(int16_t));
+  if (!tune) return false;
+  static const float PART[3][3] = {{1, .68f, 1}, {2.003f, .1f, .6f}, {3.01f, .025f, .35f}};
+  for (int k = 0; k < count; k++) {
+    for (auto& p : PART) {
+      const float len = notes[k].len * p[2], vol = .5f * p[1];
+      const float w = 2 * PI * notes[k].hz * p[0] / RATE, fall = expf(logf(.0004f / vol) / (len * RATE));
+      const size_t from = notes[k].at * RATE, attack = .009f * RATE;
+      float env = vol;
+      const float turn = 2 * cosf(w);  // sine by recurrence: sinf() here froze the mascot
+      float s1 = 0, s2 = -sinf(w);
+      for (size_t i = 0; i < len * RATE && from + i < n; i++, env *= fall) {
+        const float v = env * (i < attack ? (float)i / attack : 1) * s1;
+        const float next = turn * s1 - s2;
+        s2 = s1; s1 = next;
+        tune[from + i] = constrain(tune[from + i] + (int)(v * 32000), -32767, 32767);
+      }
+    }
+  }
+  M5.Speaker.begin();
+  M5.Speaker.setVolume(volume);
+  return M5.Speaker.playRaw(tune, n, RATE);
+}
+
+void setup() {
+  auto cfg = M5.config();
+  cfg.serial_baudrate = 0;
+  M5.begin(cfg);
+  Serial.setRxBufferSize(16384);
+  Serial.begin(230400);
+  Serial.setTimeout(2000);
+  stage.setColorDepth(4);
+  if (!stage.createSprite(320, STAGE_H)) Serial.println("ERR stage");
+  for (int i = 0; i < 16; i++) stage.setPaletteColor(i, PALETTE[i]);
+  M5.Display.setTextSize(2);
+  M5.Display.setBrightness(90);
+  notice("FRIDAY", "Waiting for the Mac");
+  stale = true;
+  Serial.println("READY");
+}
+
+static void react(Mood m, uint32_t ms) { local = m; moodAt = millis(); localUntil = moodAt + ms; }
+
+static void image(size_t len, uint32_t crc, int y) {
+  if (len == 0 || len > MAX_PNG) { Serial.println("ERR size"); return; }
+  uint8_t* buf = (uint8_t*)malloc(len);
+  if (!buf) { Serial.println("ERR memory"); return; }
+  if (Serial.readBytes(buf, len) != len) Serial.println("ERR short");
+  else if (esp_rom_crc32_le(0, buf, len) != crc) Serial.println("ERR crc");
+  else if (!M5.Display.drawPng(buf, len, 0, y)) Serial.println("ERR png");
+  else { stale = false; lastMsg = millis(); Serial.println("OK"); }
+  free(buf);
+}
+
+void loop() {
+  M5.update();
+  if (M5.BtnA.wasPressed()) Serial.println("BTN A");
+  if (M5.BtnB.wasClicked()) { Serial.println("BTN B"); react(LOVE, 2500); }
+  if (M5.BtnB.wasHold()) Serial.println("BTN M");
+  if (tune && !M5.Speaker.isPlaying()) stopTune();
+  if (M5.BtnC.wasPressed()) Serial.println("BTN C");
+  if (Serial.available()) {
+    String line = Serial.readStringUntil('\n');
+    unsigned len = 0, crc = 0, vol = 0, y = 0;
+    if (sscanf(line.c_str(), "IMG %u %x %u", &len, &crc, &y) == 3) image(len, crc, y);
+    else if (line.startsWith("MOOD ")) {
+      Mood m = OFF;
+      for (int i = 0; i < 8; i++) if (line.substring(5) == MOODS[i]) m = (Mood)i;
+      if (m != mood) moodAt = millis();
+      mood = stale ? OFF : m;
+      Serial.println(stale ? "ERR stale" : "OK");
+    }
+    else if (line == "SHOT") {
+      Serial.printf("SHOT %u\n", (unsigned)stage.bufferLength());
+      Serial.write((uint8_t*)stage.getBuffer(), stage.bufferLength());
+    }
+    else if (sscanf(line.c_str(), "SND ask %u", &vol) == 1) Serial.println(play(TUNE_ASK, 4, min(vol, 255u)) ? "OK" : "ERR sound");
+    else if (sscanf(line.c_str(), "SND done %u", &vol) == 1) Serial.println(play(TUNE_DONE, 3, min(vol, 255u)) ? "OK" : "ERR sound");
+    // After a stale notice a ping is not enough: ask for the picture again.
+    else if (line == "PING") {
+      if (stale) Serial.println("ERR stale");
+      else { lastMsg = millis(); Serial.println("OK"); }
+    }
+  }
+  if (!stale && millis() - lastMsg > STALE_MS) {
+    stale = true;
+    notice("No data from the Mac", "The last status is old");
+  }
+  if (mood != OFF && millis() - frameAt > 45) {
+    frameAt = millis();
+    float ax, ay, az;
+    if (M5.Imu.getAccel(&ax, &ay, &az) && ax * ax + ay * ay + az * az > 4.0f) react(DIZZY, 3000);  // shaken
+    if (local != OFF && millis() > localUntil) local = OFF;
+    drawMascot(local != OFF ? local : mood, moodAt);
+  }
+  delay(2);
+}
