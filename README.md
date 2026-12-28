@@ -14,7 +14,8 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 - Sleeps and dims the screen when nothing has worked for 15 minutes. Work, news, or a dead website turns the light up. A button gives one minute of light.
 - Smokes when one of your websites is down.
 - Counts the sessions and the subagents that work now.
-- Shows the tokens you used today, and what they would cost at API prices.
+- Counts agent hours. This is the man-hour for agents: two agents that work for one hour at the same time are 2 agent hours. Sessions and subagents both count, from midnight. A session that waits for its subagent counts too.
+- Shows the tokens you used today, and about what they would cost at API prices.
 - Is light from 06:00 to 18:00 and dark at night. The sun and the moon move with the time.
 
 ![One, two, three, four, and six sessions](docs/sessions.gif)

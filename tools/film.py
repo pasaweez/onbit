@@ -18,7 +18,7 @@ ITEMS = [("running", "Operation Paper Boat: demo", 60, "a", "running", None), ("
          ("seen", "Operation Slow River: demo", 9999, "c", "completed", "t")]
 NAMES = "Paper Boat", "Blue Kite", "Long Road", "Red Fox", "Cold Lake", "Tin Drum"
 SUBS = 3
-USED = "42.6M tokens today, $24 at API rates"  # example numbers
+USED = "6.4 agent hours, 42.6M tok, ~$24 API"  # example numbers
 
 
 def film(night, part, *steps, ms=50):
