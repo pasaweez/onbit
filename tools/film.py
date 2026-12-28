@@ -1,0 +1,63 @@
+"""Draw the full screen on a Mac, no board needed: scene.h moves the robot, status.py draws the text.
+
+  uv run --with pyserial --with pillow --with pyobjc-framework-Cocoa --no-project python tools/film.py
+
+Writes docs/moods.png and docs/wanderbit.gif. Needs clang++ and ffmpeg."""
+import io, pathlib, subprocess, sys
+from PIL import Image
+R = pathlib.Path(__file__).parents[1]
+sys.path.insert(0, str(R / "mac"))
+import status as s
+OUT = R / "scratch/film"
+OUT.mkdir(parents=True, exist_ok=True)
+SIM = OUT / "sim"
+subprocess.run(["clang++", "-std=c++17", "-O2", "-I", R / "tools/sim", R / "tools/sim/sim.cpp", "-o", SIM], check=True)
+MOOD = {m: n for n, m in enumerate("off idle work ask wait done fail sleep love dizzy".split())}
+ACT = {a: n for n, a in enumerate("calm stroll ball plant book rope dance snack chase stretch knock sweat think frenzy eureka sip".split())}
+ITEMS = [("running", "Operation Paper Boat: demo", 60, "a", "running", None), ("ask", "Operation Tall Ladder: demo", 60, "b", "completed", "t"),
+         ("seen", "Operation Slow River: demo", 9999, "c", "completed", "t")]
+USED = ("42.6M tokens", "$24 at API rates")  # example numbers
+
+
+def film(night, part, *steps, ms=50):
+    """Frames for steps of (mood, act, seconds)."""
+    args = [f"{MOOD[m]}:{ACT.get(a, -1)}:{sec}" for m, a, sec in steps]
+    raw = subprocess.run([SIM, str(ms), str(int(night)), str(part), *args], stdout=subprocess.PIPE, check=True).stdout
+    size, n, out = 320 * 140 * 3, 0, []
+    h = ((18 if night else 6) + part * .12) % 24
+    s.clock = lambda: f"{int(h):02}:{int(h % 1 * 60):02}"
+    for m, _, sec in steps:
+        srv = ("red", "Down: inlay") if m == "fail" else ("green", "Sites up")
+        items = [] if m in ("idle", "love") else ITEMS[1:] if m in ("wait", "sleep") else ITEMS
+        key = "idle" if m in ("love", "dizzy") else m
+        head = Image.open(io.BytesIO(s.draw_head(items, srv, night))).convert("RGB")
+        foot = Image.open(io.BytesIO(s.draw_foot(*s.speech(key, items, srv, ITEMS[1][1]), False, USED, night))).convert("RGB")
+        for _ in range(-(-int(sec * 1000) // ms)):
+            im = Image.new("RGB", (320, 240))
+            im.paste(head, (0, 0)); im.paste(Image.frombytes("RGB", (320, 140), raw[n * size:(n + 1) * size]), (0, 38)); im.paste(foot, (0, 178))
+            out.append(im); n += 1
+    return out
+
+
+def sheet(images, cols, path):
+    im = Image.new("RGB", (cols * 330 - 10, -(-len(images) // cols) * 250 - 10), "#888")
+    for n, i in enumerate(images):
+        im.paste(i, (n % cols * 330, n // cols * 250))
+    im.save(path, optimize=True)
+
+
+def gif(frames, path, ms=50):
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "320x240", "-r", str(1000 // ms), "-i", "-",
+                          "-vf", "split[a][b];[a]palettegen=max_colors=64[p];[b][p]paletteuse=dither=none:diff_mode=rectangle", path], stdin=subprocess.PIPE)
+    p.communicate(b"".join(f.tobytes() for f in frames))
+    assert p.returncode == 0
+
+
+if __name__ == "__main__":
+    pick = lambda night, part, m, a, at: film(night, part, (m, "calm", 1), (m, a, at))[-1]
+    sheet([pick(0, 20, "work", "", 2), film(0, 35, ("ask", "", 1.6))[-1], film(0, 50, ("done", "", 1.6))[-1], film(0, 65, ("fail", "", 2))[-1],
+           pick(0, 80, "wait", "plant", 9), pick(1, 20, "wait", "book", 4), pick(1, 40, "wait", "chase", 5), film(1, 55, ("sleep", "", 6))[-1],
+           pick(1, 75, "idle", "dance", 4), Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", "Sites up"), night=False))).convert("RGB"),
+           Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", "Sites up"), night=True))).convert("RGB"), pick(1, 90, "work", "sip", 4)], 4, R / "docs/moods.png")
+    gif(film(0, 30, ("work", "calm", 2), ("work", "eureka", 3.2), ("done", "", 5), ("wait", "calm", 1), ("wait", "plant", 10.5))
+        + film(1, 40, ("wait", "calm", 1), ("wait", "chase", 11), ("ask", "", 3), ("love", "", 2.5), ("sleep", "", 6)), R / "docs/wanderbit.gif")

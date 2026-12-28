@@ -2,15 +2,22 @@
 
 A small desk companion on an M5Stack Gray. A robot on the screen shows what your coding agents are doing, and plays a sound when one needs you.
 
-![The eight screens](docs/moods.png)
+![The robot finishes a job, waters a plant, follows a firefly, asks a question, and falls asleep](docs/wanderbit.gif)
 
 ## What it does
 
-- Types on a laptop while a thread runs in T3 Code.
+- Types on a laptop while a thread runs in T3 Code. Now and then it sweats, drinks coffee, or has an idea.
 - Jumps and plays a tune when an agent asks a question. It stops after 45 seconds.
 - Celebrates for 12 seconds when a job is done.
+- Finds something to do while a thread waits for you: ball, plant, book, skipping rope, dance, snack, butterfly, or a walk. An amber mark stays on the screen, and sometimes the robot knocks on the glass.
 - Sleeps when nothing has happened for 15 minutes.
 - Smokes when one of your websites is down.
+- Shows the tokens you used today, and what they would cost at API prices.
+- Is light from 06:00 to 18:00 and dark at night. The sun and the moon move with the time.
+
+![Twelve screens by day and by night](docs/moods.png)
+
+The pictures show example threads and numbers.
 
 | Button | Robot screen | Thread list |
 |---|---|---|
@@ -23,7 +30,9 @@ Shake the board to make the robot dizzy.
 
 ## How it works
 
-`mac/status.py` reads the T3 Code database on the same Mac, read-only. It draws the text as small PNG pictures, because macOS sets Thai marks correctly, and sends them over USB with the name of a mood. The board draws and moves the robot itself.
+`mac/status.py` reads the T3 Code database on the same Mac, read-only. It draws the text as small PNG pictures, because macOS sets Thai marks correctly, and sends them over USB with the name of a mood. The board draws and moves the robot itself, about 30 times a second.
+
+Every mood in `firmware/src/scene.h` sets a target pose, and the drawn pose follows it. The height is a spring. That is why the robot squashes, stretches, and folds its laptop before it celebrates.
 
 If the Mac is silent for 30 seconds, the board says that its data is old.
 
@@ -40,11 +49,17 @@ mac/start.sh
 
 Flashing replaces what is on the board. `tools/backup.py` saves the old content first.
 
-Change the websites (`SITES`) and the volume (`VOLUME`) at the top of `mac/status.py`.
+Change the websites (`SITES`), the volume (`VOLUME`), and the hours of daylight (`DAY`) at the top of `mac/status.py`.
+
+## Work on the animation
+
+You do not need a board. `tools/film.py` runs the same `scene.h` on a Mac and draws the pictures above. It needs clang++ and ffmpeg. `tools/shots.py` then checks every mood on the real board.
 
 ## Limits
 
 - The T3 Code tables are private to that app, so an update can break the reader. The screen then shows the error.
+- The token count comes from the file behind T3 Code's usage page, and T3 Code decides when to update it. When the count is more than 30 minutes old, the screen shows the time it was read.
+- It does not show your plan's 5-hour or weekly limit.
 - It only sees threads on the Mac it is plugged in to.
 - A question counts only when it is the last line of the reply.
 

@@ -1,0 +1,487 @@
+// FRIDAY's mascot, from Friday/assets/make_avatar.py: a terminal that listens, sees and talks.
+// It lives in one landscape: the header is the sky, the speech text is written in the ground.
+// Every mood sets a target pose. The drawn pose follows it, so each change has in-between frames.
+// Blink and gaze timing follow stack-chan/m5stack-avatar (MIT): blink each 2.5-4.4 s, gaze each 0.5-2.4 s.
+#pragma once
+#include <M5Unified.h>
+
+enum Mood { OFF, IDLE, WORK, ASK, WAIT, DONE_, FAIL, SLEEP, LOVE, DIZZY };
+static const char* MOODS[] = {"off", "idle", "work", "ask", "wait", "done", "fail", "sleep"};
+
+static const int STAGE_Y = 38, STAGE_H = 140, PX = 7, GROUND = 126;
+enum { C_SKY, C_BODY, C_GROUND, C_EYE, C_TEAL, C_AMBER, C_INK, C_RED, C_SOIL, C_PINK, C_WHITE, C_DIM, C_GREY, C_GREEN, C_BLUE, C_HILL };
+// Day, then night. mac/status.py draws the header on C_SKY and the footer on C_GROUND: keep them the same.
+static const uint32_t PALETTE[2][16] = {
+  {0xCFE9F3, 0xD6EDB9, 0x5FA777, 0x7EE8FF, 0x2F7F97, 0xFFB347, 0x0B1220, 0xE5484D,
+   0x4A8C61, 0xF26B8F, 0xFFFFFF, 0x8A5A1E, 0x98A3AD, 0x1F9D61, 0x2F7FD0, 0xA9D3BF},
+  {0x232A5C, 0xC4DDA6, 0x1E3A3A, 0x7EE8FF, 0x4C9DB5, 0xFFB347, 0x090D1E, 0xFF6166,
+   0x152B2C, 0xFF8FAB, 0xF2F0E6, 0x7A5120, 0x8A93A8, 0x4CC98A, 0x6DB6FF, 0x2F3A72}};
+static M5Canvas stage(&M5.Display);
+
+static const char MAP[16][17] = {
+  "................", "................", ".......aa.......", ".......dd.......",
+  "..PPPPPPPPPPPP..", "..PSSSSSSSSSSP..", "..PSSSSSSSSSSP..", "..PSSSSSSSSSSP..",
+  "..PSSSSSSSSSSP..", "..PSSSSSSSSSSP..", "..PSSSSSSSSSSP..", "..PPPPPPPPPPPP..",
+  "....dd....dd....", "....dd....dd....", "................", "................"};
+
+enum Eyes { OPEN, BLINK, HAPPY, SHUT, CROSS, WIDE };
+enum Mouth { FLAT, TALK, SMILE, SMALL };
+struct Pose {
+  Eyes eyes = OPEN; Mouth mouth = FLAT;
+  int gx = 0, gy = 0;                // gaze, in pixels of the mascot
+  int lift = 0;                      // 1 or 2: this foot is off the ground
+  char lamp = 'a';                   // antenna
+  float armL = 0, armR = 0;          // 0 down, 1 at the head, 1.5 over the head
+  float y = 0, dx = 0, lean = 0;     // up, sideways, and pixels of tilt for each row
+  float tall = 1, zoom = 1, legs = 1; // height (the width does the opposite), size, legs 0 = sits
+  float lap = 0;                     // laptop: 0 folded away, 1 open
+};
+
+static uint8_t ink(char c) {
+  switch (c) {
+    case 'P': return C_BODY; case 'c': return C_EYE; case 'd': return C_TEAL; case 'a': return C_AMBER;
+    case 'r': return C_RED; case 'g': return C_GREEN; case 'x': return C_DIM; case 'p': return C_PINK; default: return C_INK;
+  }
+}
+
+static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+static float ease(float v) { v = clamp01(v); return v * v * (3 - 2 * v); }
+static float part(float t, float period, float shift) { float v = t / period + shift; return v - floorf(v); }
+
+static void bot(float cx, float base, const Pose& p) {
+  char g[16][17];
+  memcpy(g, MAP, sizeof(g));
+  g[2][7] = g[2][8] = p.lamp;
+  const bool sits = p.legs < .2f;
+  for (int side = 0; side < 2; side++) {
+    int top = 8 - (int)lroundf(4 * (side ? p.armR : p.armL)), end = top < 4 ? 5 : top + 1;
+    for (int r = top; r <= end; r++) g[r][side ? 14 : 1] = 'd';
+  }
+  if (sits) for (int x = 0; x < 16; x++) g[12][x] = g[13][x] = '.';
+  if (p.lift) { int x = p.lift == 1 ? 4 : 10; g[13][x] = g[13][x + 1] = '.'; }
+  for (int ex : {5 + p.gx, 10 + p.gx}) {
+    int y = 6 + p.gy;
+    switch (p.eyes) {
+      case OPEN:  g[y][ex] = g[y + 1][ex] = 'c'; break;
+      case WIDE:  g[5][ex] = g[6][ex] = g[7][ex] = 'c'; break;
+      case BLINK: g[y + 1][ex] = 'c'; break;
+      case HAPPY: g[7][ex - 1] = g[6][ex] = g[7][ex + 1] = 'c'; break;
+      case SHUT:  g[7][ex - 1] = g[7][ex] = g[7][ex + 1] = 'c'; break;
+      case CROSS: g[6][ex - 1] = g[6][ex + 1] = g[7][ex] = g[8][ex - 1] = g[8][ex + 1] = 'c'; break;
+    }
+  }
+  switch (p.mouth) {
+    case TALK:  for (int x = 6; x < 10; x++) g[9][x] = g[10][x] = 'a'; break;
+    case SMILE: g[9][5] = g[9][10] = 'a'; for (int x = 6; x < 10; x++) g[10][x] = 'a'; break;
+    case SMALL: g[9][7] = g[9][8] = 'a'; break;
+    default:    for (int x = 6; x < 10; x++) g[9][x] = 'a';
+  }
+  // Both sides of a cell use the same edge function, so a stretched body has no gaps.
+  const float sy = p.tall * p.zoom, sx = (2 - p.tall) * p.zoom;
+  auto rows = [&](int y) { return sits ? 12 - y : y >= 12 ? (14 - y) * (y > 14 ? 1 : p.legs) : 12 - y + 2 * p.legs; };
+  auto Y = [&](int y) { return (int)lroundf(base - rows(y) * PX * sy); };
+  auto X = [&](int x, int y) { return (int)lroundf(cx + (x - 8) * PX * sx + p.lean * (14 - y)); };
+  auto body = [&](int y, int x) { return y >= 0 && y < 16 && x >= 0 && x < 16 && g[y][x] != '.'; };
+  for (int y = 0; y < 16; y++)
+    for (int x = 0; x < 16; x++) {
+      const bool in = g[y][x] != '.';
+      if (!in && !body(y - 1, x) && !body(y + 1, x) && !body(y, x - 1) && !body(y, x + 1)) continue;
+      const int x0 = X(x, y), y0 = Y(y);
+      stage.fillRect(x0, y0, X(x + 1, y) - x0, Y(y + 1) - y0, in ? ink(g[y][x]) : (uint8_t)C_INK);
+    }
+}
+
+static void art(const char* const* rows, int n, int x, int y, int s, uint8_t c) {
+  for (int r = 0; r < n; r++)
+    for (int k = 0; rows[r][k]; k++)
+      if (rows[r][k] == '#') stage.fillRect(x + k * s, y + r * s, s, s, c);
+}
+static const char* const HEART[] = {".#.#.", "#####", "#####", ".###.", "..#.."};
+static const char* const ZED[] = {"####", "..#.", ".#..", "####"};
+static const char* const BANG[] = {"##", "##", "##", "..", "##"};
+static const char* const STAR[] = {".#.", "###", ".#."};
+static const char* const DROP[] = {".#.", ".#.", "###", "###"};
+static const char* const NOTE[] = {"..##", "..#.", "..#.", "###.", "###."};
+static const char* const BULB[] = {".###.", "#####", "#####", ".###."};
+static const char* const CODE[3][5] = {{".#.", "#..", "#..", "#..", ".#."}, {"..#", "..#", ".#.", "#..", "#.."}, {"#..", ".#.", "..#", ".#.", "#.."}};
+
+// What it does with its time. The first group is for a quiet or a waiting desk, the second is for work.
+enum Act { CALM, STROLL, BALL, PLANT, BOOK, ROPE, DANCE, SNACK, CHASE, STRETCH, KNOCK, SWEAT, THINK, FRENZY, EUREKA, SIP, ACTS };
+static const uint8_t SECONDS[ACTS] = {0, 5, 9, 10, 10, 8, 8, 9, 10, 5, 5, 4, 5, 4, 3, 5};
+
+static bool night;
+static float dayPart = .5f;  // 0 at the start of this day or night, 1 at its end
+static int forced = -1;      // tools/sim.cpp picks the act with this
+
+// One jump: crouch, fly, land. The body is long in the air and flat on the ground.
+static void jump(float t, float period, float height, Pose& p) {
+  const float v = part(t, period, 0);
+  if (v < .22f) p.tall = 1 - .22f * sinf(v / .22f * 3.14f);
+  else if (v < .8f) {
+    const float q = (v - .22f) / .58f;
+    p.y = 4 * height * q * (1 - q);
+    p.tall = 1 + .13f * fabsf(1 - 2 * q);
+  } else p.tall = 1 - .2f * sinf((v - .8f) / .2f * 3.14f);
+}
+
+static void sky(float t, float mix) {
+  stage.fillSprite(C_SKY);
+  const int x = 24 + dayPart * 272, y = 62 - sinf(dayPart * 3.14f) * 42;
+  if (mix > .5f) {
+    for (int k = 0; k < 18; k++)
+      if (sinf(t * (1 + k % 3 * .6f) + k * 2) > -.6f)
+        stage.fillRect((k * 71 + 13) % 316, (k * 37 + 5) % 88, k % 4 ? 2 : 3, k % 4 ? 2 : 3, k % 3 ? C_GREY : C_WHITE);
+    const float s = part(t, 17, 0) * 20;  // a shooting star
+    if (s < 1) for (int k = 0; k < 6; k++) stage.fillRect(60 + s * 170 - k * 5, 8 + s * 46 - k * 1.4f, 3, 2, k < 2 ? C_WHITE : C_GREY);
+    stage.fillCircle(x, y, 13, C_WHITE);
+    stage.fillCircle(x - 6, y - 4, 11, C_SKY);
+  } else {
+    stage.fillCircle(x, y, 13 + (sinf(t * 1.3f) > 0), C_AMBER);
+    for (int k = 0; k < 3; k++) {
+      const int cx = part(t, 90 + k * 25, k * .37f) * 420 - 60, cy = 14 + k * 21;
+      stage.fillRect(cx, cy + 6, 46, 8, C_WHITE);
+      stage.fillRect(cx + 8, cy, 26, 8, C_WHITE);
+    }
+  }
+  stage.fillEllipse(58, GROUND + 8, 100, 34, C_HILL);
+  stage.fillEllipse(268, GROUND + 8, 120, 46, C_HILL);
+  stage.fillRect(0, GROUND, 320, STAGE_H - GROUND, C_GROUND);
+  for (int k = 0; k < 15; k++) {  // grass moves with the wind
+    const int gx = (k * 47 + 9) % 316, w = sinf(t * 1.6f + gx * .03f) > .2f;
+    stage.fillRect(gx, GROUND - 3, 2, 4, C_GROUND);
+    stage.fillRect(gx + 3 + w, GROUND - 6, 2, 7, C_GROUND);
+  }
+}
+
+static void bubble(int x, int y, int s, uint8_t c) {
+  stage.fillRoundRect(x, y, 6 * s, 7 * s + 2, s, c);
+  stage.fillTriangle(x + 2, y + 6 * s, x + 2 * s, y + 7 * s, x - s, y + 9 * s, c);
+  art(BANG, 5, x + 2 * s, y + s + 1, s, C_INK);
+}
+
+static void drawMascot(Mood mood, uint32_t since) {
+  static float x = 160, goal = 160, tallV, mix = -1;
+  static uint32_t blinkAt, gazeAt, actAt, last;
+  static int gx, gy, act, before, sinceKnock;
+  static Mood was = OFF;
+  static Pose c;  // what is on the screen
+  const uint32_t now = millis();
+  const float t = (now % 3600000) / 1000.0f, age = (now - since) / 1000.0f;
+  const float dt = min((now - last) / 1000.0f, .1f);
+  last = now;
+
+  if (mix != (float)night) {  // day and night fade into each other
+    mix = mix < 0 ? night : night ? min(1.0f, mix + dt * 1.4f) : max(0.0f, mix - dt * 1.4f);
+    for (int i = 0; i < 16; i++) {
+      uint32_t rgb = 0;
+      for (int s = 0; s < 24; s += 8) {
+        const int a = PALETTE[0][i] >> s & 255, b = PALETTE[1][i] >> s & 255;
+        rgb |= (uint32_t)(a + (b - a) * mix) << s;
+      }
+      stage.setPaletteColor(i, rgb);
+    }
+  }
+
+  // Choose what to do: a calm pause, then one act, never the same one twice in a row.
+  const bool free = mood == IDLE || mood == WAIT;
+  static float actLen = 2;
+  if (mood != was) {
+    if (was != OFF) tallV -= 3.5f;  // every change starts with a small crouch
+    was = mood; act = CALM; actAt = now; actLen = 1.5f; goal = 160;
+  }
+  if ((free || mood == WORK) && now - actAt > actLen * 1000) {
+    actAt = now;
+    if (forced >= 0) act = forced;
+    else if (act != CALM) act = CALM;
+    else {
+      if (mood == WAIT && ++sinceKnock > 2) { act = KNOCK; sinceKnock = 0; }
+      else do act = free ? random((long)STROLL, (long)KNOCK) : random((long)SWEAT, (long)ACTS); while (act == before);
+      before = act;
+    }
+    actLen = act == CALM ? 2.5f + random(3500) / 1000.0f : SECONDS[act];
+    if (act == STROLL) goal = x > 160 ? 70 + random(50) : 200 + random(50);
+    else if (free && act != CALM) goal = 135;  // room for a thing on the right
+  }
+  const float a = (now - actAt) / 1000.0f, u = a / actLen;
+
+  if (now > blinkAt + 160) blinkAt = now + 2500 + random(1900);
+  if (now > gazeAt) { gazeAt = now + 500 + random(1900); gx = random(3) - 1; gy = random(4) == 0; }
+  Pose p;
+  p.eyes = now >= blinkAt ? BLINK : OPEN;
+  p.gx = gx; p.gy = gy;
+  p.tall = 1 + .018f * sinf(t * 1.9f);  // breath, 3.3 s
+
+  const float bug = act == CHASE ? a : 0;  // butterfly by day, firefly by night
+  float bx = 0, by = 0;
+  if (act == CHASE) {
+    bx = 160 + sinf(bug * .9f) * 95; by = 21 + sinf(bug * 2.3f) * 13;
+    if (u < .72f) goal = 160 + sinf(bug * .9f) * 70;
+  }
+  const bool loud = mood == ASK || mood == DONE_ || mood == FAIL || mood == LOVE || mood == DIZZY;
+  const bool walking = fabsf(goal - x) > 2 && !loud;
+  if (fabsf(goal - x) > 2) x += (goal > x ? 1 : -1) * min(fabsf(goal - x), (act == CHASE ? 75 : 55) * dt);
+  if (walking) {
+    const float s = part(t, .36f, 0);
+    p.lift = s < .5f ? 1 : 2; p.gx = goal > x ? 1 : -1; p.gy = 0;
+    p.y = fabsf(sinf(s * 6.28f)) * 4; p.lean = p.gx * .5f;
+    p.armL = s < .5f ? .5f : 0; p.armR = s < .5f ? 0 : .5f;
+  }
+
+  bool props = false;  // the act has started and its things are on the stage
+  if (loud) {
+    switch (mood) {
+      case ASK:
+        jump(age, .62f, 17, p); p.gx = p.gy = 0; p.eyes = part(t, 1.3f, 0) < .5f ? WIDE : OPEN;
+        p.armR = part(t, .36f, 0) < .5f ? 1.5f : .8f; p.armL = 2.3f - p.armR;
+        p.mouth = part(t, .4f, 0) < .5f ? TALK : FLAT; p.lamp = part(t, .5f, 0) < .5f ? 'r' : 'x';
+        break;
+      case DONE_:  // sees it, crouches, jumps three times, then dances
+        p.gx = p.gy = 0; p.lamp = 'g';
+        if (age < .55f) { p.eyes = WIDE; p.tall = age < .25f ? 1.08f : .74f; }
+        else if (age < 3.6f) { jump(age - .55f, .76f, 20, p); p.eyes = HAPPY; p.mouth = SMILE; p.armL = p.armR = 1.5f; }
+        else {
+          const float s = sinf(age * 6);
+          p.eyes = HAPPY; p.mouth = SMILE; p.lean = s * 1.1f; p.armL = .75f - s * .75f; p.armR = .75f + s * .75f;
+          p.tall = 1 - .07f * fabsf(s); p.lift = s > .5f ? 1 : s < -.5f ? 2 : 0;
+        }
+        break;
+      case FAIL:
+        p.dx = part(t, .12f, 0) < .5f ? 2 : -2; p.eyes = CROSS; p.gx = p.gy = 0; p.tall = .93f + .05f * sinf(t * 9);
+        p.lamp = part(t, .4f, 0) < .5f ? 'r' : 'x'; p.lean = .4f;
+        break;
+      case LOVE:
+        p.eyes = HAPPY; p.mouth = SMILE; p.lamp = 'p';
+        if (since % 3 == 0) { p.lean = sinf(t * 7) * .8f; p.tall = 1.03f; }                            // sways
+        else if (since % 3 == 1) { p.dx = sinf(t * 34) * 3; p.tall = .9f; p.armL = p.armR = .6f; }     // giggles
+        else { jump(age, .6f, 16, p); p.armL = p.armR = 1.2f; }                                        // jumps
+        break;
+      default:  // DIZZY
+        p.eyes = CROSS; p.gx = 0; p.mouth = TALK; p.lean = sinf(t * 5) * 1.8f; p.tall = .95f + .06f * sinf(t * 10);
+    }
+  } else if (mood == SLEEP) {
+    if (!walking) {
+      p.legs = age > 1.8f ? 0 : 1; p.gx = 0;
+      if (age < 1.8f) { p.eyes = SHUT; p.mouth = TALK; p.tall = 1.12f; p.armL = p.armR = 1.4f; }  // yawns first
+      else { p.eyes = SHUT; p.mouth = SMALL; p.lamp = 'x'; p.tall = .97f + .05f * sinf(t * 1.4f); }
+    }
+  } else if (mood == WORK && !walking) {
+    p.lap = 1; p.gy = 1; p.gx = (int)(t * 1.4f) % 3 - 1;  // reads along the line
+    p.mouth = SMALL; p.lamp = part(t, .8f, 0) < .5f ? 'a' : 'x'; p.y = part(t, .26f, 0) < .5f ? 0 : 1;
+    props = act != CALM;
+    switch (act) {
+      case SWEAT:  p.eyes = u > .5f && u < .8f ? SHUT : p.eyes; p.armR = u > .45f && u < .8f ? 1.1f : 0; p.tall = .93f; break;
+      case THINK:  p.gy = -1; p.gx = u < .5f ? 1 : -1; p.lean = u < .5f ? .5f : -.5f; p.mouth = FLAT; p.y = 0; break;
+      case FRENZY: p.eyes = WIDE; p.dx = sinf(t * 45) * 1.5f; p.tall = .92f + .05f * sinf(t * 26); p.mouth = FLAT; p.lamp = 'r'; break;
+      case EUREKA: jump(a, .7f, a < .7f ? 14 : 0, p); if (a > .7f) p.tall = 1; p.eyes = a < 1 ? WIDE : HAPPY; p.mouth = SMILE; p.lamp = 'g'; p.armR = 1.5f; p.gy = 0; break;
+      case SIP:    p.armR = u > .25f && u < .75f ? 1 : .3f; p.eyes = u > .3f && u < .9f ? HAPPY : OPEN; p.y = 0; break;
+      default: break;
+    }
+  } else if (free && (!walking || act == CHASE)) {
+    props = act != CALM;
+    switch (act) {
+      case BALL: {
+        const float v = part(a, .8f, 0), h = 4 * v * (1 - v);
+        if (u < .75f) { p.gx = 1; p.gy = h < .5f; p.armR = h * .8f; p.tall = .96f + .06f * h; p.eyes = OPEN; }
+        else { p.gx = 1; p.gy = 0; p.eyes = WIDE; p.mouth = TALK; p.armR = p.armL = 1; p.tall = 1.05f; }  // it got away
+        break;
+      }
+      case PLANT:
+        p.gx = 1; p.gy = u < .75f; p.armR = u < .7f ? .9f : 0; p.lean = u < .7f ? .7f : 0;
+        if (u > .75f) { p.eyes = HAPPY; p.mouth = SMILE; p.armL = p.armR = 1; }
+        break;
+      case BOOK:
+        p.legs = 0; p.gy = 0; p.gx = (int)(a * 1.6f) % 3 - 1; p.mouth = SMALL;
+        if (u > .55f && u < .75f) { p.eyes = WIDE; p.mouth = TALK; p.tall = 1.07f; }  // a good part
+        break;
+      case ROPE:
+        jump(a, .66f, 13, p); p.armL = p.armR = .35f; p.gx = p.gy = 0; p.mouth = SMILE;
+        break;
+      case DANCE: {
+        const float s = sinf(a * 5.2f);
+        p.eyes = HAPPY; p.mouth = SMILE; p.lean = s * 1.2f; p.tall = .95f + .09f * fabsf(cosf(a * 5.2f));
+        p.armL = .7f - s * .8f; p.armR = .7f + s * .8f; p.lift = s > .6f ? 1 : s < -.6f ? 2 : 0;
+        break;
+      }
+      case SNACK:  // it eats a battery
+        p.legs = 0; p.gx = 1; p.gy = 0; p.armR = .7f;
+        if (u < .8f) p.mouth = part(a, .3f, 0) < .5f ? TALK : SMALL;
+        else { p.eyes = HAPPY; p.mouth = SMILE; p.lamp = 'g'; p.tall = 1.08f; p.armR = 0; }
+        break;
+      case CHASE:
+        p.gx = bx > x + 12 ? 1 : bx < x - 12 ? -1 : 0; p.gy = -1;
+        if (u < .72f) { p.armR = p.gx > 0 ? 1.3f : .3f; p.armL = p.gx < 0 ? 1.3f : .3f; }
+        else { p.gx = 0; p.mouth = SMILE; p.eyes = WIDE; }  // it sits on the antenna: do not move
+        break;
+      case STRETCH:
+        if (u < .6f) { p.tall = 1.16f; p.armL = p.armR = 1.5f; p.eyes = SHUT; p.mouth = u > .25f ? TALK : SMALL; }
+        else if (u < .8f) { p.tall = .86f; p.dx = sinf(t * 38) * 2; p.eyes = SHUT; }
+        else { p.eyes = HAPPY; p.mouth = SMILE; }
+        break;
+      case KNOCK:  // comes to the glass and taps
+        p.zoom = u < .85f ? 1.28f : 1; p.gx = p.gy = 0; p.eyes = part(a, 2, 0) < .85f ? OPEN : BLINK;
+        p.armR = part(a, .5f, 0) < .5f && u < .7f ? 1.1f : .7f; p.mouth = u > .7f ? SMILE : SMALL; p.tall = 1;
+        break;
+      default: break;
+    }
+  }
+
+  // The drawn pose follows the target. The height is a spring, so it goes too far and comes back.
+  const float f = 1 - expf(-dt * 16), quick = 1 - expf(-dt * 38), slow = 1 - expf(-dt * 9);
+  for (int k = 0; k < 4; k++) {
+    const float h = dt / 4;
+    tallV += ((p.tall - c.tall) * 420 - tallV * 20) * h;
+    c.tall += tallV * h;
+  }
+  c.tall = min(1.22f, max(.68f, c.tall));
+  c.armL += (p.armL - c.armL) * f; c.armR += (p.armR - c.armR) * f; c.lean += (p.lean - c.lean) * f;
+  c.y += (p.y - c.y) * quick; c.dx += (p.dx - c.dx) * quick;
+  c.zoom += (p.zoom - c.zoom) * slow; c.legs += (p.legs - c.legs) * f; c.lap += (p.lap - c.lap) * slow;
+  c.eyes = p.eyes; c.mouth = p.mouth; c.gx = p.gx; c.gy = p.gy; c.lift = p.lift; c.lamp = p.lamp;
+
+  sky(t, mix);
+  const int cx = x + c.dx, G = GROUND + 3;
+  const float base = G - c.y;
+  const int hand = G - 42 * c.zoom - c.armR * 24 - c.y, headY = G - (c.legs * 14 + 80) * c.tall * c.zoom - c.y;
+  stage.fillEllipse(cx, G + 4, max(10.0f, 46 * c.zoom - c.y), 4, C_SOIL);
+
+  if (props && act == ROPE && part(a, .66f, 0) > .5f) {  // the rope is behind the body on its way up
+    for (int k = 0; k <= 20; k++) { float q = k / 10.0f - 1; stage.fillRect(cx + q * 52, G - 40 - (1 - q * q) * 78 * sinf((part(a, .66f, 0) - .5f) * 6.28f), 3, 3, C_RED); }
+  }
+  bot(cx, base, c);
+
+  if (c.lap > .06f) {  // the back of a laptop. It opens and folds.
+    const int h = 34 * c.lap;
+    stage.fillRect(cx - 42, G - 4 - h, 84, h, C_INK);
+    if (h > 8) stage.fillRect(cx - 38, G - h, 76, h - 4, C_GREY);
+    if (h > 24) stage.fillRect(cx - 5, G - 4 - h / 2 - 5, 10, 10, C_AMBER);
+    stage.fillRect(cx - 52, G - 5, 104, 7, C_INK);
+  }
+  if (mood == WORK && c.lap > .8f && act != THINK && act != SIP) {
+    const float pace = act == FRENZY ? 1.3f : 3.2f;
+    for (int k = 0; k < 6; k++) {
+      const float v = part(t, pace, k / 6.0f);
+      const int side = k % 2 ? 1 : -1;
+      if (v < .85f) art(CODE[k % 3], 5, cx + side * (72 + (k * 13) % 34) - 6, 104 - v * 100, 4, k % 3 == 0 ? C_BLUE : k % 3 == 1 ? C_TEAL : C_RED);
+    }
+  }
+
+  if (props) switch (act) {
+    case SWEAT:
+      for (int k = 0; k < 2; k++) { const float v = part(a, 1.1f, k * .5f); if (u < .75f) art(DROP, 4, cx + (k ? 50 : -62) + (k ? v : -v) * 10, headY + 16 + v * 34, 4, C_BLUE); }
+      break;
+    case THINK:
+      for (int k = 0; k < 3; k++) if (a > .4f + k * .5f) stage.fillCircle(cx + 58 + k * 17, 40 - k * 9 + sinf(t * 3 + k) * 2, 4 + k * 2, C_WHITE);
+      break;
+    case FRENZY:
+      for (int k = 0; k < 4; k++) { const float v = part(a, .8f, k / 4.0f); stage.fillCircle(cx + (k % 2 ? 1 : -1) * (30 + v * 14), headY + 8 - v * 26, 3 + v * 5, C_WHITE); }
+      break;
+    case EUREKA:
+      if (a > .25f) {
+        const int y0 = max(4, headY - 26);
+        art(BULB, 4, cx + 50, y0, 5, C_AMBER); stage.fillRect(cx + 57, y0 + 20, 11, 6, C_GREY);
+        for (int k = 0; k < 5; k++) if (part(t, .5f, 0) < .6f) stage.fillRect(cx + 61 + cosf(k * .78f + 3.14f) * 24, y0 + 10 + sinf(k * .78f + 3.14f) * 20, 3, 3, C_AMBER);
+      }
+      break;
+    case SIP: {
+      const int mx = cx + 44, my = hand - 6;
+      stage.fillRect(mx - 2, my - 2, 24, 24, C_INK); stage.fillRect(mx, my, 20, 20, C_WHITE);
+      stage.fillRect(mx + 22, my + 4, 6, 12, C_INK); stage.fillRect(mx + 22, my + 7, 3, 6, C_SKY);
+      for (int k = 0; k < 3; k++) { const float v = part(a, 1.8f, k / 3.0f); stage.fillRect(mx + 4 + k * 5 + sinf(v * 6) * 2, my - 6 - v * 20, 3, 5, C_GREY); }
+      break;
+    }
+    case BALL: {
+      const float v = part(a, .8f, 0), h = 4 * v * (1 - v), away = max(0.0f, a - .75f * actLen);
+      const int ox = cx + 72 + away * 95, oy = G - 11 - (away > 0 ? fabsf(sinf(away * 5)) * 46 : h * 52);
+      const float squash = h < .12f && away == 0 ? 2 : 0;
+      stage.fillEllipse(ox, G + 4, 11, 3, C_SOIL);
+      stage.fillEllipse(ox, oy + squash, 13 + squash, 13 - squash, C_INK); stage.fillEllipse(ox, oy + squash, 11 + squash, 11 - squash, C_PINK);
+      stage.fillRect(ox - 6, oy - 6 + squash, 5, 5, C_WHITE);
+      break;
+    }
+    case PLANT: {
+      const int px = cx + 84; const float grow = ease(u / .7f), sway = sinf(t * 2) * 2;
+      const int top = G - 22 - grow * 46;
+      stage.fillRect(px - 2, top, 4, G - 20 - top, C_GREEN);
+      if (grow > .3f) { stage.fillEllipse(px - 9, G - 36, 8, 4, C_GREEN); }
+      if (grow > .55f) { stage.fillEllipse(px + 9, G - 47, 8, 4, C_GREEN); }
+      const float open = ease((u - .6f) / .15f);
+      if (open > 0) { for (int k = 0; k < 5; k++) stage.fillCircle(px + sway + cosf(k * 1.257f + t * .4f) * 9 * open, top + sinf(k * 1.257f + t * .4f) * 9 * open, 6 * open, C_PINK); stage.fillCircle(px + sway, top, 5 * open + 1, C_AMBER); }
+      stage.fillRect(px - 15, G - 22, 30, 7, C_INK); stage.fillRect(px - 12, G - 15, 24, 17, C_INK); stage.fillRect(px - 10, G - 14, 20, 14, C_RED); stage.fillRect(px - 13, G - 20, 26, 4, C_RED);
+      if (u < .7f) {  // the can and its water
+        stage.fillRect(cx + 46, hand - 4, 22, 18, C_INK); stage.fillRect(cx + 48, hand - 2, 18, 14, C_BLUE); stage.fillTriangle(cx + 66, hand + 6, cx + 66, hand + 12, cx + 78, hand - 2, C_INK);
+        for (int k = 0; k < 5; k++) { const float v = part(a, .6f, k / 5.0f); stage.fillRect(cx + 78 + v * 6 + k % 2 * 4, hand + v * (G - 26 - hand), 3, 5, C_BLUE); }
+      } else art(HEART, 5, px - 40 + sway, top - 8 - (u - .7f) * 40, 3, C_PINK);
+      break;
+    }
+    case BOOK: {
+      const float turn = part(a, 2.2f, 0);
+      stage.fillRect(cx - 40, G - 22, 80, 24, C_INK);
+      stage.fillRect(cx - 37, G - 19, 35, 18, C_RED); stage.fillRect(cx + 2, G - 19, 35, 18, C_RED);
+      stage.fillRect(cx - 40, G - 26, 38, 5, C_WHITE); stage.fillRect(cx + 2, G - 26, 38, 5, C_WHITE);
+      if (turn < .22f) { const float r = turn / .22f * 3.14f; stage.fillTriangle(cx - 4, G - 22, cx + 4, G - 22, cx + cosf(r) * 36, G - 24 - sinf(r) * 22, C_WHITE); }
+      stage.fillRect(cx - 9, G - 14, 18, 8, C_AMBER);
+      break;
+    }
+    case ROPE: {
+      const float v = part(a, .66f, 0);
+      if (v <= .5f) for (int k = 0; k <= 20; k++) { float q = k / 10.0f - 1; stage.fillRect(cx + q * 52, G - 40 + (1 - q * q) * 44 * sinf(v * 6.28f), 3, 3, C_RED); }
+      break;
+    }
+    case DANCE:
+      for (int k = 0; k < 4; k++) { const float v = part(a, 2.4f, k / 4.0f); art(NOTE, 5, cx + (k % 2 ? 60 : -80) + sinf(v * 6 + k) * 8, 84 - v * 80, 4, k % 3 == 0 ? C_BLUE : k % 3 == 1 ? C_RED : C_INK); }
+      break;
+    case SNACK:
+      if (u < .8f) {
+        const int left = 30 - (int)(u / .8f * 4) * 8, sx = cx + 40;  // four bites
+        stage.fillRect(sx, hand - 2, left + 4, 18, C_INK); stage.fillRect(sx + 2, hand, left, 14, C_GREEN);
+        stage.fillRect(sx + left + 4, hand + 4, 4, 6, C_INK); stage.fillRect(sx + left - 4, hand, 5, 14, C_AMBER);
+        for (int k = 0; k < 3; k++) { const float v = part(a, .6f, k / 3.0f); stage.fillRect(sx + 14 + k * 6, hand + 18 + v * 34, 3, 3, C_AMBER); }
+      } else for (int k = 0; k < 4; k++) { const float r = k * 1.57f + t; art(STAR, 3, cx + cosf(r) * 66 - 5, headY + 34 + sinf(r) * 26, 3, C_AMBER); }
+      break;
+    case CHASE: {
+      const float land = ease((u - .72f) / .12f);
+      const int ox = bx + (cx - bx) * land, oy = by + (headY - 5 - by) * land, wing = part(t, land > .9f ? 1.2f : .22f, 0) < .5f ? 8 : 3;
+      if (mix > .5f) { stage.fillCircle(ox, oy, wing > 4 ? 7 : 5, C_DIM); stage.fillCircle(ox, oy, 3, C_AMBER); }
+      else { stage.fillEllipse(ox - wing + 1, oy, wing, 6, C_PINK); stage.fillEllipse(ox + wing - 1, oy, wing, 6, C_PINK); stage.fillRect(ox - 1, oy - 6, 3, 12, C_INK); }
+      break;
+    }
+    case KNOCK:
+      if (c.zoom > 1.2f && u < .7f && part(a, .5f, 0) < .4f)
+        for (int k = 0; k < 5; k++) { const float r = k * 1.257f; for (int d = 9; d < 18; d += 4) stage.fillRect(cx + 74 + cosf(r) * d, hand + 8 + sinf(r) * d, 3, 3, C_AMBER); }
+      break;
+    default: break;
+  }
+
+  if (mood == ASK) bubble(cx > 215 ? cx - 96 : cx + 60, 6 + c.y * .4f, 6, C_RED);
+  // The amber mark is the message "someone waits", so it stays in every act.
+  if (mood == WAIT) bubble(cx - 74 - (c.zoom - 1) * 70, 14 + sinf(t * 2.4f) * 3, 4, C_AMBER);
+  if (mood == DONE_) {
+    static const uint8_t col[] = {C_RED, C_AMBER, C_GREEN, C_BLUE, C_PINK};
+    for (int k = 0; k < 30; k++) {
+      const float b = age - .6f;
+      if (b < 0) break;
+      if (b < 1.1f) {  // a burst first, then rain
+        const float r = k * .7f, d = 40 + k % 5 * 26;
+        stage.fillRect(cx + cosf(r) * d * b * 2, headY + 20 - fabsf(sinf(r)) * d * b * 2 + 120 * b * b, 6, k % 2 ? 6 : 3, col[k % 5]);
+      } else if (k < 22) {
+        const float v = part(b - 1.1f, 1.9f + k % 5 * .2f, 0) - k % 7 * .1f;
+        if (v > 0) stage.fillRect((k * 53) % 312 + sinf(t * 4 + k) * 5, v * 150 - 10, 7, (int)(t * 6 + k) % 2 ? 7 : 3, col[k % 5]);
+      }
+    }
+  }
+  if (mood == LOVE)
+    for (int k = 0; k < 3; k++) art(HEART, 5, cx + (k - 1) * 74 - 10, 74 - part(age, 1.6f, k / 3.0f) * 70, 4, C_PINK);
+  if (mood == SLEEP && c.legs < .2f) {
+    const int hy = headY + 14;  // a nightcap that falls to one side
+    stage.fillTriangle(cx - 26, hy + 9, cx + 26, hy + 9, cx + 34, hy - 16, C_INK);
+    stage.fillTriangle(cx - 20, hy + 7, cx + 22, hy + 7, cx + 31, hy - 12, C_RED);
+    stage.fillRect(cx - 28, hy + 6, 56, 7, C_WHITE); stage.fillCircle(cx + 35, hy - 13 + sinf(t * 1.4f) * 2, 5, C_WHITE);
+    for (int k = 0; k < 3; k++) { const float v = part(t, 4.5f, k / 3.0f); art(ZED, 4, cx + 56 + v * 34, 66 - v * 60, 3 + v * 3, C_TEAL); }
+  }
+  if (mood == FAIL)
+    for (int k = 0; k < 5; k++) { const float v = part(t, 2.0f, k / 5.0f); stage.fillCircle(cx + sinf(v * 6 + k) * 14, headY - v * 34, 4 + v * 9, C_GREY); }
+  if (mood == DIZZY)
+    for (int k = 0; k < 4; k++) art(STAR, 3, cx + cosf(t * 5 + k * 1.57f) * 62 - 6, 26 + sinf(t * 5 + k * 1.57f) * 12, 4, C_AMBER);
+
+  stage.pushSprite(0, STAGE_Y);
+}

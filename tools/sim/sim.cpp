@@ -1,0 +1,23 @@
+// Runs the board's animation on a Mac. Writes 320x140 RGB frames to stdout. tools/film.py builds and uses it.
+//   sim <ms per frame> <night 0|1> <day part 0-100> <mood number>:<act or -1>:<seconds> ...
+#include "../../firmware/src/scene.h"
+
+int main(int argc, char** argv) {
+  const int step = atoi(argv[1]);
+  night = atoi(argv[2]); dayPart = atoi(argv[3]) / 100.0f;
+  srand(7);
+  int mood = -1; uint32_t since = simNow;
+  for (int k = 4; k < argc; k++) {
+    int m, act; float seconds;
+    if (sscanf(argv[k], "%d:%d:%f", &m, &act, &seconds) != 3) return 1;
+    if (m != mood) { mood = m; since = simNow; }
+    forced = act;
+    for (const uint32_t end = simNow + seconds * 1000; simNow < end; simNow += step) {
+      drawMascot((Mood)m, since);
+      for (auto& row : stage.px) for (uint8_t p : row) {
+        const uint32_t c = stage.pal[p];
+        putchar(c >> 16); putchar(c >> 8 & 255); putchar(c & 255);
+      }
+    }
+  }
+}
