@@ -19,6 +19,7 @@ ITEMS = [("running", "Operation Paper Boat: demo", 60, "a", "running", None), ("
 NAMES = "Paper Boat", "Blue Kite", "Long Road", "Red Fox", "Cold Lake", "Tin Drum"
 SUBS, HOURS = 3, 26.4
 USED = ("42.6M", "24", False)  # example numbers
+PLANS = [82, 45, 0]  # percent left for each account
 
 
 def film(night, part, *steps, ms=50):
@@ -35,7 +36,7 @@ def film(night, part, *steps, ms=50):
         items = [] if m in ("idle", "love") else ITEMS[1:] if m in ("wait", "sleep") else [("running", f"Operation {name}: demo", 60, name, "running", None) for name in NAMES[:busy]] + ITEMS[1:]
         head = Image.open(io.BytesIO(s.draw_head(items, srv, night))).convert("RGB")
         running = sum(i[0] == "running" for i in items)
-        foot = Image.open(io.BytesIO(s.draw_foot(s.speech(m, srv, ITEMS[1][1]), running, SUBS if running else 0, HOURS, USED, night))).convert("RGB")
+        foot = Image.open(io.BytesIO(s.draw_foot(s.speech(m, srv, ITEMS[1][1]), running, SUBS if running else 0, HOURS, USED, night, PLANS))).convert("RGB")
         for _ in range(-(-int(sec * 1000) // ms)):
             im = Image.new("RGB", (320, 240))
             im.paste(head, (0, 0)); im.paste(Image.frombytes("RGB", (320, 140), raw[n * size:(n + 1) * size]), (0, 38)); im.paste(foot, (0, 178))
