@@ -13,7 +13,8 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 - Finds something to do while a thread waits for you: ball, plant, book, skipping rope, dance, snack, butterfly, or a walk. An amber mark stays on the screen, and sometimes the robot knocks on the glass.
 - Sleeps and dims the screen when nothing has worked for 15 minutes. Work, news, or a dead website turns the light up. A button gives one minute of light.
 - Smokes when one of your websites is down.
-- Counts the sessions and the subagents that work now.
+- Shows one large robot for each session that works now, and one small robot for each subagent.
+- Shows one icon for each thread that waits for you.
 - Counts agent hours. This is the man-hour for agents: two agents that work for one hour at the same time are 2 agent hours. Sessions and subagents both count, from midnight. A session that waits for its subagent counts too.
 - Shows the tokens you used today, and about what they would cost at API prices.
 - Is light from 06:00 to 18:00 and dark at night. The sun and the moon move with the time.
@@ -23,6 +24,17 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 ![Twelve screens by day and by night](docs/moods.png)
 
 The pictures show example threads and numbers.
+
+| Icon | Meaning |
+|---|---|
+| Red bubble | A thread needs your answer |
+| Red cross | A thread failed |
+| Amber envelope | A reply you did not read yet |
+| Pale bubble, or a check in the list | A reply you read |
+| Window with a cross | Red: a website is down. Pale: the Mac is offline, or the first check is not done |
+| Hourglass | Agent hours today |
+| Lightning | Tokens today |
+| Coin | About what the tokens would cost at API prices, in US dollars |
 
 | Button | Robot screen | Thread list |
 |---|---|---|
@@ -64,8 +76,8 @@ You do not need a board. `tools/film.py` runs the same `scene.h` on a Mac and dr
 
 ## Limits
 
-- The T3 Code tables are private to that app, so an update can break the reader. The screen then shows the error.
-- The token count comes from the file behind T3 Code's usage page, and T3 Code decides when to update it. When the count is more than 30 minutes old, the screen shows the time it was read. After midnight there is no count until T3 Code updates the file.
+- The T3 Code tables are private to that app, so an update can break the reader. The screen then shows a red cross and the error.
+- The token count comes from the file behind T3 Code's usage page, and T3 Code decides when to update it. When the count is more than 30 minutes old, the numbers turn pale. After midnight there is no count until T3 Code updates the file.
 - It does not show your plan's 5-hour or weekly limit.
 - It only sees threads on the Mac it is plugged in to.
 - A question counts only when it is the last line of the reply.
