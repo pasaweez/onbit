@@ -18,7 +18,7 @@ ITEMS = [("running", "Operation Paper Boat: demo", 60, "a", "running", None), ("
          ("seen", "Operation Slow River: demo", 9999, "c", "completed", "t")]
 NAMES = "Paper Boat", "Blue Kite", "Long Road", "Red Fox", "Cold Lake", "Tin Drum"
 SUBS = 3
-USED = "6.4 agent hours, 42.6M tok, ~$24 API"  # example numbers
+USED = ("42.6M", "24", False)  # example numbers
 
 
 def film(night, part, *steps, ms=50):
@@ -30,11 +30,11 @@ def film(night, part, *steps, ms=50):
     h = ((18 if night else 6) + part * .12) % 24
     s.clock = lambda: f"{int(h):02}:{int(h % 1 * 60):02}"
     for m, _, sec, busy in steps:
-        srv = ("red", "Down: inlay") if m == "fail" else ("green", "Sites up")
+        srv = ("red", "inlay") if m == "fail" else ("green", "")
         items = [] if m in ("idle", "love") else ITEMS[1:] if m in ("wait", "sleep") else [("running", f"Operation {name}: demo", 60, name, "running", None) for name in NAMES[:busy]] + ITEMS[1:]
-        key = "idle" if m in ("love", "dizzy") else m
-        head = Image.open(io.BytesIO(s.draw_head(items, srv, night, SUBS if m not in ("idle", "love", "wait", "sleep") else 0))).convert("RGB")
-        foot = Image.open(io.BytesIO(s.draw_foot(*s.speech(key, items, srv, ITEMS[1][1]), False, USED, night))).convert("RGB")
+        head = Image.open(io.BytesIO(s.draw_head(items, srv, night))).convert("RGB")
+        running = sum(i[0] == "running" for i in items)
+        foot = Image.open(io.BytesIO(s.draw_foot(s.speech(m, srv, ITEMS[1][1]), running, SUBS if running else 0, 6.4, USED, night))).convert("RGB")
         for _ in range(-(-int(sec * 1000) // ms)):
             im = Image.new("RGB", (320, 240))
             im.paste(head, (0, 0)); im.paste(Image.frombytes("RGB", (320, 140), raw[n * size:(n + 1) * size]), (0, 38)); im.paste(foot, (0, 178))
@@ -60,8 +60,8 @@ if __name__ == "__main__":
     pick = lambda night, part, m, a, at: film(night, part, (m, "calm", 1), (m, a, at))[-1]
     sheet([pick(0, 20, "work", "", 2), film(0, 35, ("ask", "", 1.6))[-1], film(0, 50, ("done", "", 1.6))[-1], film(0, 65, ("fail", "", 2))[-1],
            pick(0, 80, "wait", "plant", 9), pick(1, 20, "wait", "book", 4), pick(1, 40, "wait", "chase", 5), film(1, 55, ("sleep", "", 6))[-1],
-           pick(1, 75, "idle", "dance", 4), Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", "Sites up"), night=False, subs=SUBS))).convert("RGB"),
-           Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", "Sites up"), night=True, subs=SUBS))).convert("RGB"), pick(1, 90, "work", "sip", 4)], 4, R / "docs/moods.png")
+           pick(1, 75, "idle", "dance", 4), Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", ""), night=False))).convert("RGB"),
+           Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", ""), night=True))).convert("RGB"), pick(1, 90, "work", "sip", 4)], 4, R / "docs/moods.png")
     gif(film(0, 30, ("work", "calm", 2), ("work", "eureka", 3.2), ("done", "", 5), ("wait", "calm", 1), ("wait", "plant", 10.5))
         + film(1, 40, ("wait", "calm", 1), ("wait", "chase", 11), ("ask", "", 3), ("love", "", 2.5), ("sleep", "", 6)), R / "docs/wanderbit.gif")
     gif(film(0, 30, ("work", "calm", 4, 1), ("work", "calm", 9, 2), ("work", "", 7, 3)) + film(1, 45, ("work", "", 6, 4), ("work", "", 6, 6)), R / "docs/sessions.gif")

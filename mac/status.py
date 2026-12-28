@@ -104,18 +104,9 @@ def short(title):
     return title.partition(": ")[0].removeprefix("Operation ") if title.startswith("Operation ") else title
 
 
-def speech(m, items, srv, who):
-    run = [short(i[1]) for i in items if i[0] == "running"]
-    wait = [short(i[1]) for i in items if i[0] != "running"]
-    return {
-        "fail": (srv[1], "Checked in the last minute"),
-        "ask": (short(who), "Needs your answer"),
-        "done": (short(who), "Finished"),
-        "work": (f"Working on {len(run)}", ", ".join(run)),
-        "wait": ("Your turn", ", ".join(wait)),
-        "sleep": ("Napping", f"{len(wait)} can wait" if wait else "Nothing needs you"),
-        "idle": ("All clear", "Nothing needs you"),
-    }[m]
+def speech(m, srv, who):
+    """(icon, name) for the moods that are about one thing. The robot says the rest without words."""
+    return {"fail": ("site", srv[1]), "ask": ("ask", short(who)), "done": ("done", short(who))}.get(m)
 
 
 def threads(db, now):
@@ -172,7 +163,7 @@ def server():
             return "grey", "Mac is offline"
     if not down:
         return "green", "Sites up"
-    return "red", "All sites are down" if len(down) == len(SITES) else f"Down: {', '.join(down)}"
+    return "red", "All sites" if len(down) == len(SITES) else ", ".join(down)
 
 
 # Day, then night. "sky" and "ground" are C_SKY and C_GROUND in scene.h: a difference shows as a line on the screen.
@@ -180,8 +171,23 @@ COLORS = ({"sky": "CFE9F3", "ground": "5FA777", "text": "0B1220", "dim": "45606E
            "red": "B3202B", "amber": "8A4B00", "blue": "1B5C9E", "green": "17683F", "grey": "7F97A3"},
           {"sky": "232A5C", "ground": "1E3A3A", "text": "F2F0E6", "dim": "A9B3DB", "soft": "B4CEC0", "line": "3D4785",
            "red": "FF8A8A", "amber": "FFC46B", "blue": "8CC8FF", "green": "7FE0A8", "grey": "7C86B8"})
-KIND = {"ask": ("red", "Needs your answer"), "failed": ("red", "Failed"), "new": ("amber", "Not read yet"),
-        "seen": ("grey", "Read"), "running": ("blue", "Working")}
+PAINT = {"k": "0B1220", "w": "FFFFFF", "P": "D6EDB9", "c": "7EE8FF", "d": "4C9DB5", "a": "FFB347"}  # the same by day and by night
+# One letter is one dot. "#" takes the color of the call.
+ICONS = {
+    "ask": (".#######.", "####k####", "####k####", "####k####", "#########", "####k####", ".#######.", "..##.....", ".##......"),
+    "new": ("##########", "#k######k#", "##k####k##", "###k##k###", "####kk####", "##########", "##########"),
+    "seen": ("........##", ".......##.", "......##..", "##...##...", ".##.##....", "..###.....", "...#......"),
+    "failed": ("##...##", ".##.##.", "..###..", "..###..", ".##.##.", "##...##"),
+    "session": ("....aa....", "kkkkkkkkkk", "kPPPPPPPPk", "kPkkkkkkPk", "kPkckkckPk", "kPkkkkkkPk", "kPPPPPPPPk", "kkkkkkkkkk", "..dd..dd.."),
+    "subagent": ("...a...", "kkkkkkk", "kPPPPPk", "kckkkck", "kPPPPPk", "kkkkkkk", ".d...d."),
+    "hours": ("kkkkkkkkk", ".kwwwwwk.", ".kaaaaak.", "..kaaak..", "...kak...", "..kwawk..", ".kwwawwk.", ".kwaaawk.", ".kaaaaak.", "kkkkkkkkk"),
+    "tokens": ("....####", "...####.", "..####..", ".#######", "....###.", "...###..", "..###...", ".##.....", ".#......"),
+    "cost": ("...####...", ".###kk###.", ".##kkkkk#.", "###kk#####", "###kkkk###", "#####kk###", ".#kkkkk##.", ".###kk###.", "...####..."),
+    "site": ("##########", "#k#k######", "##########", "#kkkkkkkk#", "#kk#kk#kk#", "#kkk##kkk#", "#kk#kk#kk#", "#kkkkkkkk#", "##########"),
+    "mute": ("...#......", "..##.#...#", "####..#.#.", "####...#..", "####..#.#.", "..##.#...#", "...#......"),
+}
+ICONS["done"] = ICONS["seen"]
+KIND = {"ask": "red", "failed": "red", "new": "amber", "seen": "grey", "running": "blue"}
 DAY = 6, 18  # hours. It is light between them.
 USAGE = pathlib.Path.home() / ".t3/userdata/usage-summary-cache-v1.json"
 
@@ -199,7 +205,7 @@ def amount(n):
 
 
 def usage(now, path=USAGE):
-    """One line about today, from the file T3 Code keeps for its usage page, or None.
+    """(tokens, dollars, old) for today, from the file T3 Code keeps for its usage page, or None.
     The dollars are T3's estimate at API prices, not a bill. T3 decides when to refresh the file."""
     try:
         s = max((e["summary"] for e in json.loads(path.read_text())["entries"]), key=lambda s: s["readAt"])
@@ -213,12 +219,12 @@ def usage(now, path=USAGE):
     if not tokens:
         return None
     old = (now.astimezone() - read).total_seconds() > 1800
-    return f"{amount(tokens)} tok" + (f" at {read:%H:%M}" if old else f", ~${cost:,.0f} API")
+    return amount(tokens), amount(round(cost)), old
 
 
 def ago(s):
     m = int(s // 60)
-    return "just now" if m < 1 else f"{m} min" if m < 60 else f"{m // 60} hr" if m < 1440 else f"{m // 1440} d"
+    return "now" if m < 1 else f"{m}m" if m < 60 else f"{m // 60}h" if m < 1440 else f"{m // 1440}d"
 
 
 def scroll(top, button, total):
@@ -250,13 +256,34 @@ class Page:
         self.box(0, 0, w, h, bg)
 
     def color(self, n):
-        r, g, b = bytes.fromhex(self.colors[n])
+        r, g, b = bytes.fromhex(PAINT.get(n) or self.colors[n])
         return self.A.NSColor.colorWithDeviceRed_green_blue_alpha_(r / 255, g / 255, b / 255, 1)
 
     def box(self, x, y, w, h, c):
         self.A.NSGraphicsContext.setCurrentContext_(self.ctx)
         self.color(c).set()
         self.A.NSRectFill(((x, self.h - y - h), (w, h)))
+
+    def width(self, s, font):
+        return self.A.NSString.stringWithString_(s).sizeWithAttributes_({self.A.NSFontAttributeName: self.fonts[font]}).width
+
+    def icon(self, name, x, base, c="text"):
+        """Stands on base, like a letter. Returns its width."""
+        rows = ICONS[name]
+        for j, row in enumerate(rows):
+            for i, dot in enumerate(row):
+                if dot != ".":
+                    self.box(x + 2 * i, base - 2 * (len(rows) - j), 2, 2, c if dot == "#" else dot)
+        return 2 * len(rows[0])
+
+    def row(self, icons, x, base, end):
+        """One icon for each thing. What does not fit becomes "+3"."""
+        for n, (name, c) in enumerate(icons):
+            left = len(icons) - n
+            wide = 2 * len(ICONS[name][0])
+            if x + wide > end - (30 if left > 1 else 0):
+                return self.text(f"+{left}", x, base, 40, SMALL, "text")
+            x += self.icon(name, x, base, c) + 4
 
     def text(self, s, x, base, w, font, c, align="left"):
         """One line. base is the y of the line that the letters stand on."""
@@ -265,7 +292,7 @@ class Page:
         if font == BIG and not s.isascii():  # the pixel font has no Thai
             font = OTHER
         at = {A.NSFontAttributeName: self.fonts[font], A.NSForegroundColorAttributeName: self.color(c)}
-        width = lambda t: A.NSString.stringWithString_(t).sizeWithAttributes_(at).width
+        width = lambda t: self.width(t, font)
         if width(s) > w:
             while s and width(s.rstrip(" ,") + "..") > w:
                 s = s[:-1]
@@ -285,63 +312,58 @@ def clock():
     return datetime.now().strftime("%H:%M")
 
 
-def count(n, word):
-    return f"{n} {word}" + "s" * (n != 1)
-
-
-def header(p, items, srv, subs=0, error=None):
-    waiting = [i for i in items if i[0] != "running"]
-    running = len(items) - len(waiting)
-    c = "red" if error or any(i[0] == "ask" for i in items) else "amber" if waiting else "green"
-    if waiting and not error:
-        n = str(len(waiting))
-        p.text(n, 10, 28, 40, BIG, c)
-        p.text("waiting", 14 + 16 * len(n), 28, 60, SMALL, c)
-    else:
-        p.text("No T3 Code data" if error else "All clear", 10, 28, 220, SMALL if error else BIG, c)
-    if not error and srv[0] != "green":  # good news about the sites is no news
-        p.text(srv[1], 142, 28, 92, SMALL, "red" if srv[0] == "red" else "dim")
-    elif (running or subs) and not error:  # what works now
-        p.text(count(running, "session"), 142, 16, 92, SMALL, "blue")
-        p.text(count(subs, "subagent"), 142, 30, 92, SMALL, "blue")
+def header(p, items, srv, muted=False):
+    p.row([(kind if kind != "seen" else "ask", KIND[kind]) for kind, *_ in items if kind != "running"], 10, 28, 180)
+    if srv[0] != "green":
+        p.icon("site", 184, 28, "red" if srv[0] == "red" else "grey")
+    if muted:
+        p.icon("mute", 210, 26, "dim")
     p.text(clock(), 236, 28, 74, BIG, "text", "right")
 
 
-def draw_list(items, srv, error=None, top=0, night=False, subs=0):
+def draw_list(items, srv, error=None, top=0, night=False, muted=False):
     p = Page(240, night)
-    header(p, items, srv, subs, error)
+    header(p, items, srv, muted)
     if error:
-        p.text(error, 10, 70, 300, SMALL, "dim")
+        p.icon("failed", 12, 76, "red")
+        p.text("T3 Code", 36, 78, 270, BIG, "text")
+        p.text(error, 36, 96, 270, SMALL, "dim")
     for n, (kind, title, age, *_) in enumerate(items[top:top + ROWS]):
-        y = 42 + n * 44
-        c, label = KIND[kind]
-        p.box(10, y, 4, 38, c)
-        p.text(short(title), 22, y + 20, 288, BIG, "dim" if kind in ("seen", "running") else "text")
-        p.text(f"{label}, {ago(age)}", 22, y + 38, 288, SMALL, c if kind in ("ask", "failed", "new") else "dim")
+        y = 72 + n * 44
+        p.icon("session" if kind == "running" else kind, 12, y, KIND[kind])
+        p.text(short(title), 44, y, 222, BIG, "dim" if kind == "seen" else "text")
+        p.text(ago(age), 270, y, 40, SMALL, "dim", "right")
     if len(items) > ROWS:  # hints sit above the board's A and C buttons
         for x, way, on in ((64, 1, top), (254, -1, top + ROWS < len(items))):
             for k in range(4):
-                p.box(x - 2 * k, 226 + (2 * k if way > 0 else 6 - 2 * k), 2 + 4 * k, 2, "text" if on else "line")
-        p.text(f"{top + 1} to {min(top + ROWS, len(items))} of {len(items)}", 100, 234, 120, SMALL, "dim", "center")
+                p.box(x - 2 * k, 228 + (2 * k if way > 0 else 6 - 2 * k), 2 + 4 * k, 2, "text" if on else "line")
     return p.png()
 
 
-def draw_head(items, srv, night=False, subs=0):
+def draw_head(items, srv, night=False, muted=False):
     p = Page(38, night)
-    header(p, items, srv, subs)
+    header(p, items, srv, muted)
     return p.png()
 
 
-def today(hours, used):
-    return f"{hours:.1f} agent hours" + (f", {used}" if used else "")
-
-
-def draw_foot(line, small, muted, used=None, night=False):
+def draw_foot(news, busy, subs, hours, used, night=False):
+    """news: what speech() says, or None. busy and subs: how many sessions and subagents work now."""
     p = Page(62, night, "ground")
-    p.text(line, 12, 24, 296, BIG, "text")
-    p.text("Sound off, hold B" if muted else small, 12, 40, 296, SMALL, "soft")
-    if used:
-        p.text(used, 12, 56, 296, SMALL, "text")
+    if news:
+        p.icon(news[0], 12, 26, "w")
+        p.text(news[1], 40, 26, 268, BIG, "text")
+    else:
+        p.row([("session", "text")] * busy + [("subagent", "text")] * subs, 12, 26, 308)
+    stats = [("hours", f"{hours:.1f}", "text")]
+    if used:  # an old number is pale
+        stats += [("tokens", used[0], "soft" if used[2] else "text"), ("cost", used[1], "soft" if used[2] else "text")]
+    room = 296 - sum(26 + p.width(t, BIG) for _, t, _ in stats)
+    x = 12
+    for name, t, c in stats:
+        p.icon(name, x, 56, "a")
+        p.text(t, x + 26, 56, 120, BIG, c)
+        x += 26 + p.width(t, BIG) + room / 2
+        x = int(x // 2 * 2)
     return p.png()
 
 
@@ -433,10 +455,10 @@ def run():
             dark, part = sky(datetime.now())
             want = {"sky": b"SKY %d %d\n" % (dark, part), "dim": b"DIM %d\n" % dims(time.time(), busy, touched, m)}
             if error or view == "list":
-                want |= {"mood": b"MOOD off\n", "list": image(0, draw_list(items, srv, error, top, dark, subs))}
+                want |= {"mood": b"MOOD off\n", "list": image(0, draw_list(items, srv, error, top, dark, muted))}
             else:
-                foot = draw_foot(*speech(m, items, srv, who), muted, today(hours, usage(datetime.now())), dark)
-                want |= {"head": image(0, draw_head(items, srv, dark, subs)), "foot": image(178, foot), "load": b"LOAD %d\n" % sum(i[0] == "running" for i in items), "mood": f"MOOD {m}\n".encode()}
+                foot = draw_foot(speech(m, srv, who), sum(i[0] == "running" for i in items), subs, hours, usage(datetime.now()), dark)
+                want |= {"head": image(0, draw_head(items, srv, dark, muted)), "foot": image(178, foot), "load": b"LOAD %d\n" % sum(i[0] == "running" for i in items), "mood": f"MOOD {m}\n".encode()}
             if "list" in shown and "list" not in want or "head" in shown and "head" not in want:
                 shown.clear()
             send = {k: v for k, v in want.items() if shown.get(k) != v} or {"ping": b"PING\n"}
@@ -497,7 +519,7 @@ def test():
     assert got == {"run": "running", "ask": "ask", "new": "new", "seen": "seen", "bad": "failed", "woke": "new", "question": "ask"}, got
     db.executemany("insert into orchestration_v2_projection_subagents values(?,?,?,?)", [("run", "running", None, None), ("child", "running", None, None),
                    ("run", "completed", None, T % 1), ("archived", "running", None, None)])
-    assert subagents(db) == 2 and [count(n, "session") for n in (0, 1, 2)] == ["0 sessions", "1 session", "2 sessions"]
+    assert subagents(db) == 2
     assert not asks("เสร็จแล้ว\nEN: Done.") and asks("Ready?") and not asks("")
     was = {"a": ("running", None)}
     for item, want in [(("new", "", 1, "a", "completed", "t1"), "done"), (("ask", "", 1, "a", "completed", "t1"), "ask"),
@@ -509,8 +531,8 @@ def test():
     for args, m in [((one("running", 1), ("red", "x"), "ask"), "fail"), ((one("ask", 1), ok, "ask"), "ask"), ((one("running", 1), ok, None), "work"),
                     ((one("new", 60), ok, None), "wait"), ((one("seen", 9999), ok, None), "sleep"), (([], ok, None), "idle")]:
         assert mood(*args) == m, m
-        assert all(isinstance(x, str) for x in speech(m, args[0], args[1], "Operation Big Cat: x"))
-    assert mood([], ok, None, True) == "sleep" and speech("sleep", [], ok, "")[1] == "Nothing needs you"
+        assert speech(m, args[1], "Operation Big Cat: x") == {"fail": ("site", "x"), "ask": ("ask", "Big Cat")}.get(m)
+    assert mood([], ok, None, True) == "sleep"
     assert mood(one("running", 1), ok, None, True) == "work"
     for busy, touched, m, want in [(899, 9999, "wait", False), (901, 9999, "sleep", True), (901, 9999, "fail", False),
                                    (901, 9999, "ask", False), (901, 59, "sleep", False), (901, 61, "sleep", True)]:
@@ -529,7 +551,6 @@ def test():
     db.execute("insert into orchestration_v2_projection_subagents values('a','interrupted',?,null)", (z(9),))  # no end: not counted
     # 1 h done, 1 h after midnight, 1 h still running, 1 h in a fork, 1 h of a subagent
     assert abs(agent_hours(db, noon) - 5) < 1e-6, agent_hours(db, noon)
-    assert today(15.52, "4.0M tok") == "15.5 agent hours, 4.0M tok" and today(0, None) == "0.0 agent hours"
     at = lambda h, m=0: datetime(2026, 1, 1, h, m)
     assert [sky(at(*t)) for t in [(6,), (12,), (17, 59), (18,), (0,), (5, 59)]] == [(False, 0), (False, 50), (False, 99), (True, 0), (True, 50), (True, 99)]
     assert [amount(n) for n in (0, 999, 1500, 425908635, 2.5e9)] == ["0", "999", "1.5K", "426M", "2.5B"]
@@ -541,9 +562,9 @@ def test():
             f.write_text(json.dumps({"entries": [{"summary": {"readAt": read.isoformat(), "buckets": [{"day": day, "totals": t, "costUsd": 12.4}]}}]}))
         assert usage(now, f) is None
         put("2026-01-01", now)
-        assert usage(now, f) == "4.0M tok, ~$12 API"
+        assert usage(now, f) == ("4.0M", "12", False)
         put("2026-01-01", now.replace(hour=9))
-        assert usage(now, f) == "4.0M tok at 09:00"  # old numbers say how old they are
+        assert usage(now, f) == ("4.0M", "12", True)  # old numbers say how old they are
         put("2025-12-31", now)
         assert usage(now, f) is None  # nothing for today is not zero
     class Port:  # a button that comes before the answer is kept
@@ -556,6 +577,8 @@ def test():
     if scene.exists():  # the pictures and the stage must have the same sky and ground
         pal = re.findall(r"0x([0-9A-F]{6})", scene.read_text())
         assert [(c["sky"], c["ground"]) for c in COLORS] == [(pal[0], pal[2]), (pal[16], pal[18])]
+    for name, rows in ICONS.items():
+        assert len({len(row) for row in rows}) == 1 and set("".join(rows)) <= set(PAINT) | set("#."), name
     print("ok")
 
 
@@ -563,7 +586,7 @@ if __name__ == "__main__":
     if "--test" in sys.argv:
         test()
     elif "--png" in sys.argv:
-        items, subs, _, error = read()
-        pathlib.Path(sys.argv[sys.argv.index("--png") + 1]).write_bytes(draw_list(items, server(), error, 0, sky(datetime.now())[0], subs))
+        items, _, _, error = read()
+        pathlib.Path(sys.argv[sys.argv.index("--png") + 1]).write_bytes(draw_list(items, server(), error, 0, sky(datetime.now())[0]))
     else:
         run()
