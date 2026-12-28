@@ -2,7 +2,7 @@
 
   uv run --with pyserial --with pillow --with pyobjc-framework-Cocoa --with pyobjc-framework-CoreText --no-project python tools/film.py
 
-Writes docs/moods.png, docs/wanderbit.gif, and docs/sessions.gif. Needs clang++ and ffmpeg."""
+Writes docs/moods.png, docs/wanderbit.gif, docs/sessions.gif, and docs/garden.gif. Needs clang++ and ffmpeg."""
 import io, pathlib, subprocess, sys
 from PIL import Image
 R = pathlib.Path(__file__).parents[1]
@@ -17,14 +17,15 @@ ACT = {a: n for n, a in enumerate("calm stroll ball plant book rope dance snack 
 ITEMS = [("running", "Operation Paper Boat: demo", 60, "a", "running", None), ("ask", "Operation Tall Ladder: demo", 60, "b", "completed", "t"),
          ("seen", "Operation Slow River: demo", 9999, "c", "completed", "t")]
 NAMES = "Paper Boat", "Blue Kite", "Long Road", "Red Fox", "Cold Lake", "Tin Drum"
-SUBS = 3
+SUBS, HOURS = 3, 26.4
 USED = ("42.6M", "24", False)  # example numbers
 
 
 def film(night, part, *steps, ms=50):
     """Frames for steps of (mood, act, seconds) or (mood, act, seconds, sessions)."""
     steps = [(*step, 1)[:4] for step in steps]
-    args = [f"{MOOD[m]}:{ACT.get(a, -1)}:{sec}:{n}" for m, a, sec, n in steps]
+    works = lambda m: m in ("work", "ask", "done", "fail")
+    args = [f"{MOOD[m]}:{ACT.get(a, -1)}:{sec}:{n}:{SUBS if works(m) else 0}:{HOURS}:{int(a == 'cat')}" for m, a, sec, n in steps]
     raw = subprocess.run([SIM, str(ms), str(int(night)), str(part), *args], stdout=subprocess.PIPE, check=True).stdout
     size, n, out = 320 * 140 * 3, 0, []
     h = ((18 if night else 6) + part * .12) % 24
@@ -34,7 +35,7 @@ def film(night, part, *steps, ms=50):
         items = [] if m in ("idle", "love") else ITEMS[1:] if m in ("wait", "sleep") else [("running", f"Operation {name}: demo", 60, name, "running", None) for name in NAMES[:busy]] + ITEMS[1:]
         head = Image.open(io.BytesIO(s.draw_head(items, srv, night))).convert("RGB")
         running = sum(i[0] == "running" for i in items)
-        foot = Image.open(io.BytesIO(s.draw_foot(s.speech(m, srv, ITEMS[1][1]), running, SUBS if running else 0, 6.4, USED, night))).convert("RGB")
+        foot = Image.open(io.BytesIO(s.draw_foot(s.speech(m, srv, ITEMS[1][1]), running, SUBS if running else 0, HOURS, USED, night))).convert("RGB")
         for _ in range(-(-int(sec * 1000) // ms)):
             im = Image.new("RGB", (320, 240))
             im.paste(head, (0, 0)); im.paste(Image.frombytes("RGB", (320, 140), raw[n * size:(n + 1) * size]), (0, 38)); im.paste(foot, (0, 178))
@@ -64,4 +65,5 @@ if __name__ == "__main__":
            Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", ""), night=True))).convert("RGB"), pick(1, 90, "work", "sip", 4)], 4, R / "docs/moods.png")
     gif(film(0, 30, ("work", "calm", 2), ("work", "eureka", 3.2), ("done", "", 5), ("wait", "calm", 1), ("wait", "plant", 10.5))
         + film(1, 40, ("wait", "calm", 1), ("wait", "chase", 11), ("ask", "", 3), ("love", "", 2.5), ("sleep", "", 6)), R / "docs/wanderbit.gif")
+    gif(film(0, 70, ("wait", "calm", 1), ("wait", "cat", 12), ("work", "", 6, 1)), R / "docs/garden.gif")
     gif(film(0, 30, ("work", "calm", 4, 1), ("work", "calm", 9, 2), ("work", "", 7, 3)) + film(1, 45, ("work", "", 6, 4), ("work", "", 6, 6)), R / "docs/sessions.gif")

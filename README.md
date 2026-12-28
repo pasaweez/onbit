@@ -13,6 +13,9 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 - Finds something to do while a thread waits for you: ball, plant, book, skipping rope, dance, snack, butterfly, or a walk. An amber mark stays on the screen, and sometimes the robot knocks on the glass.
 - Sleeps and dims the screen when nothing has worked for 15 minutes. Work, news, or a dead website turns the light up. A button gives one minute of light.
 - Smokes when one of your websites is down.
+- Grows a garden from your agent hours. One hour is a flower, ten hours are a tree, and the last flower is as tall as the part of the hour that is done. It starts again at midnight.
+- Sends out one small helper with a box for each subagent, up to six.
+- Gets a visit from a cat now and then, when nothing works.
 - Shows one large robot for each session that works now, and one small robot for each subagent.
 - Shows one icon for each thread that waits for you.
 - Counts agent hours. This is the man-hour for agents: two agents that work for one hour at the same time are 2 agent hours. Sessions and subagents both count, from midnight. A session that waits for its subagent counts too.
@@ -20,6 +23,8 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 - Is light from 06:00 to 18:00 and dark at night. The sun and the moon move with the time.
 
 ![One, two, three, four, and six sessions](docs/sessions.gif)
+
+![A cat visits, then work starts and three helpers carry boxes](docs/garden.gif)
 
 ![Twelve screens by day and by night](docs/moods.png)
 
@@ -90,6 +95,7 @@ The plan for a work timer, meditation, computer load, wireless use, and a small 
 
 - The two tunes and the rule that finds a question come from [tiny-pal](https://github.com/pengpal/tiny-pal), MIT, Copyright (c) 2026 pengpal.
 - The blink and gaze timing follows [m5stack-avatar](https://github.com/stack-chan/m5stack-avatar), MIT, Copyright (c) Shinya Ishikawa.
+- Ideas, with no code or art taken: the garden from [Rusty's Retirement](https://store.steampowered.com/app/2666510/Rustys_Retirement/) and [AgentPet](https://github.com/ntd4996/agentpet), a motion of its own for subagents from [clawd-on-desk](https://github.com/rullerzhou-afk/clawd-on-desk), and the visitor from Neko Atsume.
 - The font is [Tiny5](https://fonts.google.com/specimen/Tiny5), SIL Open Font License 1.1. The license is in `mac/fonts/`.
 
 MIT license.

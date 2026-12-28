@@ -458,14 +458,14 @@ def run():
                 want |= {"mood": b"MOOD off\n", "list": image(0, draw_list(items, srv, error, top, dark, muted))}
             else:
                 foot = draw_foot(speech(m, srv, who), sum(i[0] == "running" for i in items), subs, hours, usage(datetime.now()), dark)
-                want |= {"head": image(0, draw_head(items, srv, dark, muted)), "foot": image(178, foot), "load": b"LOAD %d\n" % sum(i[0] == "running" for i in items), "mood": f"MOOD {m}\n".encode()}
+                want |= {"head": image(0, draw_head(items, srv, dark, muted)), "foot": image(178, foot), "load": b"LOAD %d %d\n" % (sum(i[0] == "running" for i in items), subs), "grow": b"GROW %d\n" % (hours * 10), "mood": f"MOOD {m}\n".encode()}
             if "list" in shown and "list" not in want or "head" in shown and "head" not in want:
                 shown.clear()
             send = {k: v for k, v in want.items() if shown.get(k) != v} or {"ping": b"PING\n"}
             for k, v in send.items():
                 ans = say(port, v)
                 if k != "ping" or ans != "OK":
-                    print(f"{datetime.now():%H:%M:%S} {k} {v.decode().strip() if k in ('mood', 'sky', 'load', 'dim') else len(v)} {ans}", flush=True)
+                    print(f"{datetime.now():%H:%M:%S} {k} {v.decode().strip() if k in ('mood', 'sky', 'load', 'dim', 'grow') else len(v)} {ans}", flush=True)
                 if ans != "OK":
                     shown.clear()
                     break
