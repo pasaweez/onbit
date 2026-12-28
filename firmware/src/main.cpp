@@ -3,7 +3,8 @@
 // "MOOD work" shows the mascot between the header and the speech box; "MOOD off" hides it.
 // "SKY <1 at night> <0 to 100>" sets the colors and how far the sun or the moon is on its way.
 // "LOAD <n>" is how many sessions work now. It changes the way the robot works.
-// "SHOT" sends the mascot picture back: "SHOT <bytes> <ms to draw a frame>\n" + 4-bit pixels.
+// "DIM 1" turns the light down and "DIM 0" turns it up. With no data for 15 minutes the board does it alone.
+// "SHOT" sends the mascot picture back: "SHOT <bytes> <ms to draw a frame> <brightness>\n" + 4-bit pixels.
 // "SND ask 180" and "SND done 180" play a tune at that volume (0 to 255).
 // Sends "BTN A", "BTN B" or "BTN C" on a press, "BTN M" when B is held.
 // Replies "OK" or "ERR <why>". With no message for 30 s it says so, so an old
@@ -13,7 +14,10 @@
 #include "scene.h"
 
 static const size_t MAX_PNG = 60000, RX_BUFFER = 16384;
-static const uint32_t STALE_MS = 30000;
+static const uint32_t STALE_MS = 30000, DIM_MS = 15 * 60000;
+static const int BRIGHT = 90, DIM = 12;  // of 255
+static int light = BRIGHT;
+static bool dim;
 static uint32_t lastMsg;
 static bool stale;
 static Mood mood = OFF, local = OFF;  // local: a short reaction to a touch or a shake
@@ -86,7 +90,7 @@ void setup() {
   if (!stage.createSprite(320, STAGE_H)) Serial.println("ERR stage");
   for (int i = 0; i < 16; i++) stage.setPaletteColor(i, PALETTE[0][i]);
   M5.Display.setTextSize(2);
-  M5.Display.setBrightness(90);
+  M5.Display.setBrightness(light);
   notice("FRIDAY", "Waiting for the Mac");
   stale = true;
   Serial.println("READY");
@@ -133,8 +137,9 @@ void loop() {
       Serial.println(stale && m != OFF ? "ERR stale" : "OK");  // "off" comes before the list, so it is always fine
     }
     else if (sscanf(line.c_str(), "LOAD %u", &len) == 1) { load = min(len, 99u); Serial.println("OK"); }
+    else if (line == "DIM 0" || line == "DIM 1") { dim = line == "DIM 1"; Serial.println("OK"); }
     else if (line == "SHOT") {
-      Serial.printf("SHOT %u %u\n", (unsigned)stage.bufferLength(), (unsigned)drawMs);
+      Serial.printf("SHOT %u %u %u\n", (unsigned)stage.bufferLength(), (unsigned)drawMs, (unsigned)M5.Display.getBrightness());
       Serial.write((uint8_t*)stage.getBuffer(), stage.bufferLength());
     }
     else if (sscanf(line.c_str(), "SND ask %u", &vol) == 1) Serial.println(play(TUNE_ASK, 4, min(vol, 255u)) ? "OK" : "ERR sound");
@@ -148,6 +153,14 @@ void loop() {
   if (!stale && millis() - lastMsg > STALE_MS) {
     stale = true;
     notice("No data from the Mac", "The last status is old");
+  }
+  static uint32_t lightAt;
+  const bool dark = stale ? millis() - lastMsg > DIM_MS : dim && local == OFF;  // a touch or a shake wakes it
+  const int goal = dark ? DIM : BRIGHT;
+  if (light != goal && millis() - lightAt > 20) {  // goes down slowly and comes up fast
+    lightAt = millis();
+    light = light > goal ? light - 1 : min(goal, light + 8);
+    M5.Display.setBrightness(light);
   }
   if (mood != OFF && millis() - frameAt > 32) {
     frameAt = millis();

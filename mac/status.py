@@ -18,6 +18,7 @@ SITES = {n: f"https://{n}.helix-code-labs.com/" for n in
 CONTROL = "https://www.apple.com/library/test/success.html"  # is the Mac itself online?
 POLL, SITE_POLL = 5, 60
 VOLUME = 180  # 0 to 255
+DIM_AFTER, DIM_WAKE = 15 * 60, 60  # seconds without work until the screen dims; seconds of light after a button
 
 # ponytail: reads T3 Code's private tables; a T3 update can break this, and the
 # screen then shows the error. Move to a T3 API if one lists threads.
@@ -74,7 +75,12 @@ def alert(prev, items):
     return next(((t, found[t]) for t in ("ask", "done") if t in found), (None, ""))
 
 
-def mood(items, srv, event):
+def dims(now, busy, touched, m):
+    """Is the screen dark? busy: when something last worked. News and a dead site keep the light on."""
+    return now - busy > DIM_AFTER and now - touched > DIM_WAKE and m not in ("fail", "ask", "done")
+
+
+def mood(items, srv, event, quiet=False):
     """What the mascot does. It always means something real; news is loud for a short time only."""
     if srv[0] == "red":
         return "fail"
@@ -82,9 +88,9 @@ def mood(items, srv, event):
         return event
     if any(i[0] == "running" for i in items):
         return "work"
-    if not items:
-        return "idle"
-    return "sleep" if min(i[2] for i in items) > 900 else "wait"
+    if quiet or items and min(i[2] for i in items) > DIM_AFTER:
+        return "sleep"
+    return "wait" if items else "idle"
 
 
 def short(title):
@@ -100,7 +106,7 @@ def speech(m, items, srv, who):
         "done": (short(who), "Finished"),
         "work": (f"Working on {len(run)}", ", ".join(run)),
         "wait": ("Your turn", ", ".join(wait)),
-        "sleep": ("Napping", f"{len(wait)} can wait"),
+        "sleep": ("Napping", f"{len(wait)} can wait" if wait else "Nothing needs you"),
         "idle": ("All clear", "Nothing needs you"),
     }[m]
 
@@ -370,6 +376,7 @@ def run():
     pool, job = ThreadPoolExecutor(1), None
     view, top, button, touched, muted, prev = "home", 0, None, 0, False, None
     event, who, until = None, "", 0
+    busy = time.time()  # when a session or a subagent last worked
     shown = {}  # what the board has now, so only changes are sent
     while True:
         if job and job.done():
@@ -400,12 +407,14 @@ def run():
                 event = None  # told long enough, or the owner answered
             if view != old:
                 shown.clear()
+            if subs or event or any(i[0] == "running" for i in items):
+                busy = time.time()
+            m = mood(items, srv, event, time.time() - busy > DIM_AFTER)
             dark, part = sky(datetime.now())
-            want = {"sky": b"SKY %d %d\n" % (dark, part)}
+            want = {"sky": b"SKY %d %d\n" % (dark, part), "dim": b"DIM %d\n" % dims(time.time(), busy, touched, m)}
             if error or view == "list":
                 want |= {"mood": b"MOOD off\n", "list": image(0, draw_list(items, srv, error, top, dark, subs))}
             else:
-                m = mood(items, srv, event)
                 foot = draw_foot(*speech(m, items, srv, who), muted, usage(datetime.now()), dark)
                 want |= {"head": image(0, draw_head(items, srv, dark, subs)), "foot": image(178, foot), "load": b"LOAD %d\n" % sum(i[0] == "running" for i in items), "mood": f"MOOD {m}\n".encode()}
             if "list" in shown and "list" not in want or "head" in shown and "head" not in want:
@@ -414,7 +423,7 @@ def run():
             for k, v in send.items():
                 ans = say(port, v)
                 if k != "ping" or ans != "OK":
-                    print(f"{datetime.now():%H:%M:%S} {k} {v.decode().strip() if k in ('mood', 'sky', 'load') else len(v)} {ans}", flush=True)
+                    print(f"{datetime.now():%H:%M:%S} {k} {v.decode().strip() if k in ('mood', 'sky', 'load', 'dim') else len(v)} {ans}", flush=True)
                 if ans != "OK":
                     shown.clear()
                     break
@@ -481,6 +490,11 @@ def test():
                     ((one("new", 60), ok, None), "wait"), ((one("seen", 9999), ok, None), "sleep"), (([], ok, None), "idle")]:
         assert mood(*args) == m, m
         assert all(isinstance(x, str) for x in speech(m, args[0], args[1], "Operation Big Cat: x"))
+    assert mood([], ok, None, True) == "sleep" and speech("sleep", [], ok, "")[1] == "Nothing needs you"
+    assert mood(one("running", 1), ok, None, True) == "work"
+    for busy, touched, m, want in [(899, 9999, "wait", False), (901, 9999, "sleep", True), (901, 9999, "fail", False),
+                                   (901, 9999, "ask", False), (901, 59, "sleep", False), (901, 61, "sleep", True)]:
+        assert dims(10000, 10000 - busy, 10000 - touched, m) == want, (busy, touched, m)
     assert short("Operation Big Cat: x") == "Big Cat" and short("a: b") == "a: b"
     assert [scroll(0, "C", 6), scroll(2, "C", 6), scroll(2, "A", 6), scroll(4, "B", 9), scroll(0, "C", 3), scroll(5, None, 6)] == [2, 2, 0, 0, 0, 2]
     at = lambda h, m=0: datetime(2026, 1, 1, h, m)
