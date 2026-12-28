@@ -179,7 +179,7 @@ def usage(now, path=USAGE):
                      ("uncachedInputTokens", "cachedInputTokens", "cacheCreationTokens", "outputTokens"))
         read = when(s["readAt"]).astimezone()
         cost = sum(b["costUsd"] or 0 for b in today)
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
     if not tokens:
         return None
@@ -298,6 +298,9 @@ def read():
         return [], str(e)[:60]
 
 
+PRESSED = []  # buttons that arrive while the Mac waits for an answer
+
+
 def say(port, data):
     port.write(data)
     end = time.time() + 6
@@ -305,6 +308,8 @@ def say(port, data):
         line = port.readline().decode("ascii", "replace").strip()
         if line == "OK" or line.startswith("ERR"):
             return line
+        if line.startswith("BTN "):
+            PRESSED.append(line[4:])
     return "ERR no reply"
 
 
@@ -379,6 +384,8 @@ def run():
                     shown.clear()
                     break
                 shown[k] = v
+            if PRESSED:
+                button, touched = PRESSED.pop(0), time.time()
             end = time.time() + POLL
             while time.time() < end and not button:
                 line = port.readline().decode("ascii", "replace").strip()
@@ -453,6 +460,12 @@ def test():
         assert usage(now, f) == ("4.0M tokens", "at 09:00")  # old numbers say how old they are
         put("2025-12-31", now)
         assert usage(now, f) is None  # nothing for today is not zero
+    class Port:  # a button that comes before the answer is kept
+        lines = [b"BTN A\n", b"OK\n"]
+        write = lambda self, data: None
+        readline = lambda self: self.lines.pop(0)
+    assert say(Port(), b"") == "OK" and PRESSED == ["A"]
+    PRESSED.clear()
     scene = pathlib.Path(__file__).parents[1] / "firmware/src/scene.h"
     if scene.exists():  # the pictures and the stage must have the same sky and ground
         pal = re.findall(r"0x([0-9A-F]{6})", scene.read_text())

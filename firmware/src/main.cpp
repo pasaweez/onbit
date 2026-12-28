@@ -129,7 +129,7 @@ void loop() {
       for (int i = 0; i < 8; i++) if (line.substring(5) == MOODS[i]) m = (Mood)i;
       if (m != mood) moodAt = millis();
       mood = stale ? OFF : m;
-      Serial.println(stale ? "ERR stale" : "OK");
+      Serial.println(stale && m != OFF ? "ERR stale" : "OK");  // "off" comes before the list, so it is always fine
     }
     else if (line == "SHOT") {
       Serial.printf("SHOT %u %u\n", (unsigned)stage.bufferLength(), (unsigned)drawMs);

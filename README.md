@@ -58,7 +58,7 @@ You do not need a board. `tools/film.py` runs the same `scene.h` on a Mac and dr
 ## Limits
 
 - The T3 Code tables are private to that app, so an update can break the reader. The screen then shows the error.
-- The token count comes from the file behind T3 Code's usage page, and T3 Code decides when to update it. When the count is more than 30 minutes old, the screen shows the time it was read.
+- The token count comes from the file behind T3 Code's usage page, and T3 Code decides when to update it. When the count is more than 30 minutes old, the screen shows the time it was read. After midnight there is no count until T3 Code updates the file.
 - It does not show your plan's 5-hour or weekly limit.
 - It only sees threads on the Mac it is plugged in to.
 - A question counts only when it is the last line of the reply.
