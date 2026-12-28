@@ -15,7 +15,7 @@ port.timeout = 2
 def shot(night):
     port.write(b"SHOT\n")
     line = next((l for l in iter(port.readline, b"") if l.startswith(b"SHOT ")), None)
-    _, size, ms = line.split()
+    _, size, ms, _ = line.split()
     raw = port.read(int(size))
     im = Image.frombytes("P", (320, 140), bytes(v for b in raw for v in (b >> 4, b & 15)))
     im.putpalette(b"".join(HEX[16 * night:16 * night + 16]))

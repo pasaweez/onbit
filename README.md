@@ -11,7 +11,7 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 - Jumps and plays a tune when an agent asks a question. It stops after 45 seconds.
 - Celebrates for 12 seconds when a job is done.
 - Finds something to do while a thread waits for you: ball, plant, book, skipping rope, dance, snack, butterfly, or a walk. An amber mark stays on the screen, and sometimes the robot knocks on the glass.
-- Sleeps when nothing has happened for 15 minutes.
+- Sleeps and dims the screen when nothing has worked for 15 minutes. Work, news, or a dead website turns the light up. A button gives one minute of light.
 - Smokes when one of your websites is down.
 - Counts the sessions and the subagents that work now.
 - Shows the tokens you used today, and what they would cost at API prices.
@@ -55,7 +55,7 @@ mac/start.sh
 
 Flashing replaces what is on the board. `tools/backup.py` saves the old content first.
 
-Change the websites (`SITES`), the volume (`VOLUME`), and the hours of daylight (`DAY`) at the top of `mac/status.py`.
+Change the websites (`SITES`), the volume (`VOLUME`), the hours of daylight (`DAY`), and the time until the screen dims (`DIM_AFTER`) at the top of `mac/status.py`.
 
 ## Work on the animation
 
