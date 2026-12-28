@@ -10,7 +10,7 @@
 """
 import glob, io, json, pathlib, re, sqlite3, sys, tempfile, time, urllib.error, urllib.request, zlib
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 DB = pathlib.Path.home() / ".t3/userdata/statev2.sqlite"
 SITES = {n: f"https://{n}.helix-code-labs.com/" for n in
@@ -38,6 +38,13 @@ where t.archived_at is null and t.deleted_at is null
 SUBAGENTS = """select s.status from orchestration_v2_projection_subagents s
 join orchestration_v2_projection_threads t on t.thread_id = s.thread_id
 where t.archived_at is null and t.deleted_at is null and s.completed_at is null"""
+# When each session and each subagent worked. A thread that belongs to a subagent is left out of the
+# first part, because the second part has its time already.
+SPANS = """select json_extract(r.payload_json, '$.startedAt') s, r.completed_at e, r.status
+from orchestration_v2_projection_runs r join orchestration_v2_projection_threads t on t.thread_id = r.thread_id
+where s is not null and (e is null or e > :day) and ifnull(json_extract(t.payload_json, '$.lineage.relationshipToParent'), '') <> 'subagent'
+union all select started_at s, completed_at e, status from orchestration_v2_projection_subagents
+where s is not null and (e is null or e > :day)"""
 LAST = """select json_extract(payload_json, '$.text') from orchestration_v2_projection_messages
 where thread_id = ? and role = 'assistant' order by created_at desc, message_id desc limit 1"""
 # The rule for "the turn ends with a question" is from tiny-pal (agent_log.py),
@@ -138,6 +145,14 @@ def subagents(db):
     return sum(status in ACTIVE for status, in db.execute(SUBAGENTS))
 
 
+def agent_hours(db, now):
+    """Like man-hours: two agents that work for one hour at the same time are 2 agent hours. Today only."""
+    day = now.astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+    utc = day.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    return sum(max(0, ((when(end) or now) - max(when(start), day)).total_seconds())
+               for start, end, status in db.execute(SPANS, {"day": utc}) if end or status in ACTIVE) / 3600
+
+
 def up(url):
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "status-screen", "Cache-Control": "no-cache"})
@@ -198,7 +213,7 @@ def usage(now, path=USAGE):
     if not tokens:
         return None
     old = (now.astimezone() - read).total_seconds() > 1800
-    return f"{amount(tokens)} tokens today, " + (f"at {read:%H:%M}" if old else f"${cost:,.0f} at API rates")
+    return f"{amount(tokens)} tok" + (f" at {read:%H:%M}" if old else f", ~${cost:,.0f} API")
 
 
 def ago(s):
@@ -317,6 +332,10 @@ def draw_head(items, srv, night=False, subs=0):
     return p.png()
 
 
+def today(hours, used):
+    return f"{hours:.1f} agent hours" + (f", {used}" if used else "")
+
+
 def draw_foot(line, small, muted, used=None, night=False):
     p = Page(62, night, "ground")
     p.text(line, 12, 24, 296, BIG, "text")
@@ -327,16 +346,17 @@ def draw_foot(line, small, muted, used=None, night=False):
 
 
 def read():
-    """(threads, running subagents, None) or ([], 0, why)."""
+    """(threads, running subagents, agent hours today, None) or ([], 0, 0, why)."""
     try:
         db = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=2)
         try:
-            return threads(db, datetime.now(timezone.utc)), subagents(db), None
+            now = datetime.now(timezone.utc)
+            return threads(db, now), subagents(db), agent_hours(db, now), None
         finally:
             db.close()
     except (sqlite3.Error, ValueError, KeyError) as e:
         print(f"T3 read failed: {e}", flush=True)
-        return [], 0, str(e)[:60]
+        return [], 0, 0, str(e)[:60]
 
 
 PRESSED = []  # buttons that arrive while the Mac waits for an answer
@@ -385,7 +405,7 @@ def run():
             job, checked = pool.submit(server), time.time()
         try:
             port = port or connect()
-            items, subs, error = read()
+            items, subs, hours, error = read()
             old = view
             if button == "M":
                 muted = not muted
@@ -415,7 +435,7 @@ def run():
             if error or view == "list":
                 want |= {"mood": b"MOOD off\n", "list": image(0, draw_list(items, srv, error, top, dark, subs))}
             else:
-                foot = draw_foot(*speech(m, items, srv, who), muted, usage(datetime.now()), dark)
+                foot = draw_foot(*speech(m, items, srv, who), muted, today(hours, usage(datetime.now())), dark)
                 want |= {"head": image(0, draw_head(items, srv, dark, subs)), "foot": image(178, foot), "load": b"LOAD %d\n" % sum(i[0] == "running" for i in items), "mood": f"MOOD {m}\n".encode()}
             if "list" in shown and "list" not in want or "head" in shown and "head" not in want:
                 shown.clear()
@@ -448,16 +468,16 @@ def test():
     db = sqlite3.connect(":memory:")
     db.executescript("""
       create table orchestration_v2_projection_threads(thread_id, title, payload_json, archived_at, deleted_at);
-      create table orchestration_v2_projection_runs(thread_id, ordinal, status, completed_at, requested_at);
+      create table orchestration_v2_projection_runs(thread_id, ordinal, status, completed_at, requested_at, payload_json);
       create table orchestration_v2_projection_messages(message_id, thread_id, role, created_at, payload_json);
       create table orchestration_v2_projection_runtime_requests(thread_id, status);
-      create table orchestration_v2_projection_subagents(thread_id, status, completed_at);""")
+      create table orchestration_v2_projection_subagents(thread_id, status, started_at, completed_at);""")
     T = "2026-01-01T0%d:00:00.000Z"
 
     def add(name, status, pending=False, archived=None, **payload):
         db.execute("insert into orchestration_v2_projection_threads values(?,?,?,?,null)", (name, name, json.dumps(payload), archived))
-        db.execute("insert into orchestration_v2_projection_runs values(?,1,'completed',?,?)", (name, T % 1, T % 1))
-        db.execute("insert into orchestration_v2_projection_runs values(?,2,?,?,?)", (name, status, None if status == "running" else T % 3, T % 2))
+        db.execute("insert into orchestration_v2_projection_runs values(?,1,'completed',?,?,'{}')", (name, T % 1, T % 1))
+        db.execute("insert into orchestration_v2_projection_runs values(?,2,?,?,?,'{}')", (name, status, None if status == "running" else T % 3, T % 2))
         if pending:
             db.execute("insert into orchestration_v2_projection_runtime_requests values(?,'pending')", (name,))
     add("run", "running")
@@ -475,8 +495,8 @@ def test():
         db.execute("insert into orchestration_v2_projection_messages values(?,'question','assistant',?,?)", (n, T % n, json.dumps({"text": text})))
     got = {t: k for k, t, *_ in threads(db, when(T % 5))}
     assert got == {"run": "running", "ask": "ask", "new": "new", "seen": "seen", "bad": "failed", "woke": "new", "question": "ask"}, got
-    db.executemany("insert into orchestration_v2_projection_subagents values(?,?,?)", [
-        ("run", "running", None), ("child", "running", None), ("run", "completed", T % 1), ("archived", "running", None)])
+    db.executemany("insert into orchestration_v2_projection_subagents values(?,?,?,?)", [("run", "running", None, None), ("child", "running", None, None),
+                   ("run", "completed", None, T % 1), ("archived", "running", None, None)])
     assert subagents(db) == 2 and [count(n, "session") for n in (0, 1, 2)] == ["0 sessions", "1 session", "2 sessions"]
     assert not asks("เสร็จแล้ว\nEN: Done.") and asks("Ready?") and not asks("")
     was = {"a": ("running", None)}
@@ -497,6 +517,19 @@ def test():
         assert dims(10000, 10000 - busy, 10000 - touched, m) == want, (busy, touched, m)
     assert short("Operation Big Cat: x") == "Big Cat" and short("a: b") == "a: b"
     assert [scroll(0, "C", 6), scroll(2, "C", 6), scroll(2, "A", 6), scroll(4, "B", 9), scroll(0, "C", 3), scroll(5, None, 6)] == [2, 2, 0, 0, 0, 2]
+    db.executescript("delete from orchestration_v2_projection_runs; delete from orchestration_v2_projection_subagents; delete from orchestration_v2_projection_threads;")
+    noon = datetime(2026, 1, 1, 12).astimezone()
+    z = lambda h: (noon + timedelta(hours=h - 12)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    for tid, kind, spans in [("a", None, [(9, 10, "completed"), (-1, 1, "completed"), (11, None, "running"), (-5, -4, "completed")]),
+                             ("fork", "fork", [(9, 10, "completed")]), ("sub", "subagent", [(9, 10, "completed")])]:
+        db.execute("insert into orchestration_v2_projection_threads values(?,?,?,null,null)", (tid, tid, json.dumps({"lineage": {"relationshipToParent": kind}})))
+        for n, (start, end, status) in enumerate(spans):
+            db.execute("insert into orchestration_v2_projection_runs values(?,?,?,?,?,?)", (tid, n, status, end and z(end), z(start), json.dumps({"startedAt": z(start)})))
+    db.execute("insert into orchestration_v2_projection_subagents values('a','completed',?,?)", (z(9), z(10)))
+    db.execute("insert into orchestration_v2_projection_subagents values('a','interrupted',?,null)", (z(9),))  # no end: not counted
+    # 1 h done, 1 h after midnight, 1 h still running, 1 h in a fork, 1 h of a subagent
+    assert abs(agent_hours(db, noon) - 5) < 1e-6, agent_hours(db, noon)
+    assert today(15.52, "4.0M tok") == "15.5 agent hours, 4.0M tok" and today(0, None) == "0.0 agent hours"
     at = lambda h, m=0: datetime(2026, 1, 1, h, m)
     assert [sky(at(*t)) for t in [(6,), (12,), (17, 59), (18,), (0,), (5, 59)]] == [(False, 0), (False, 50), (False, 99), (True, 0), (True, 50), (True, 99)]
     assert [amount(n) for n in (0, 999, 1500, 425908635, 2.5e9)] == ["0", "999", "1.5K", "426M", "2.5B"]
@@ -508,9 +541,9 @@ def test():
             f.write_text(json.dumps({"entries": [{"summary": {"readAt": read.isoformat(), "buckets": [{"day": day, "totals": t, "costUsd": 12.4}]}}]}))
         assert usage(now, f) is None
         put("2026-01-01", now)
-        assert usage(now, f) == "4.0M tokens today, $12 at API rates"
+        assert usage(now, f) == "4.0M tok, ~$12 API"
         put("2026-01-01", now.replace(hour=9))
-        assert usage(now, f) == "4.0M tokens today, at 09:00"  # old numbers say how old they are
+        assert usage(now, f) == "4.0M tok at 09:00"  # old numbers say how old they are
         put("2025-12-31", now)
         assert usage(now, f) is None  # nothing for today is not zero
     class Port:  # a button that comes before the answer is kept
@@ -530,7 +563,7 @@ if __name__ == "__main__":
     if "--test" in sys.argv:
         test()
     elif "--png" in sys.argv:
-        items, subs, error = read()
+        items, subs, _, error = read()
         pathlib.Path(sys.argv[sys.argv.index("--png") + 1]).write_bytes(draw_list(items, server(), error, 0, sky(datetime.now())[0], subs))
     else:
         run()
