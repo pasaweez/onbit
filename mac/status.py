@@ -16,7 +16,7 @@ DB = pathlib.Path.home() / ".t3/userdata/statev2.sqlite"
 SITES = {n: f"https://{n}.helix-code-labs.com/" for n in
          ("inlay", "papermile", "secretfill", "zen-garden-banner", "pasaweez")}
 CONTROL = "https://www.apple.com/library/test/success.html"  # is the Mac itself online?
-POLL, SITE_POLL = 5, 60
+POLL, SITE_POLL, QUOTA_POLL = 5, 60, 300
 VOLUME = 180  # 0 to 255
 DIM_AFTER, DIM_WAKE = 15 * 60, 60  # seconds without work until the screen dims; seconds of light after a button
 
@@ -171,7 +171,7 @@ COLORS = ({"sky": "CFE9F3", "ground": "5FA777", "text": "0B1220", "dim": "45606E
            "red": "B3202B", "amber": "8A4B00", "blue": "1B5C9E", "green": "17683F", "grey": "7F97A3"},
           {"sky": "232A5C", "ground": "1E3A3A", "text": "F2F0E6", "dim": "A9B3DB", "soft": "B4CEC0", "line": "3D4785",
            "red": "FF8A8A", "amber": "FFC46B", "blue": "8CC8FF", "green": "7FE0A8", "grey": "7C86B8"})
-PAINT = {"k": "0B1220", "w": "FFFFFF", "P": "D6EDB9", "c": "7EE8FF", "d": "4C9DB5", "a": "FFB347"}  # the same by day and by night
+PAINT = {"k": "0B1220", "w": "FFFFFF", "P": "D6EDB9", "c": "7EE8FF", "d": "4C9DB5", "a": "FFB347", "r": "FF5A5A"}  # the same by day and by night
 # One letter is one dot. "#" takes the color of the call.
 ICONS = {
     "ask": (".#######.", "####k####", "####k####", "####k####", "#########", "####k####", ".#######.", "..##.....", ".##......"),
@@ -190,6 +190,8 @@ ICONS["done"] = ICONS["seen"]
 KIND = {"ask": "red", "failed": "red", "new": "amber", "seen": "grey", "running": "blue"}
 DAY = 6, 18  # hours. It is light between them.
 USAGE = pathlib.Path.home() / ".t3/userdata/usage-summary-cache-v1.json"
+HUB = pathlib.Path.home() / ".config/wanderbit/hub-url"  # one line, the address of the CLIProxyAPI hub
+HUB_KEY = pathlib.Path.home() / ".config/home-server/cliproxy.env"  # has CLIPROXY_MGMT_KEY=...
 
 
 def sky(now):
@@ -220,6 +222,44 @@ def usage(now, path=USAGE):
         return None
     old = (now.astimezone() - read).total_seconds() > 1800
     return amount(tokens), amount(round(cost)), old
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    redirect_request = lambda *_: None  # a redirect would carry the key to another place
+
+
+def left(body):
+    """Percent left of a Claude plan: the 5-hour or the weekly limit, whichever has less. None if there is no limit."""
+    used = [w["utilization"] for w in (body.get("five_hour"), body.get("seven_day")) if w and w.get("utilization") is not None]
+    return max(0, min(100, 100 - max(used))) if used else None
+
+
+def quota():
+    """Percent left for each Claude account on the hub, most first. None: could not read. False: the hub refused the key.
+    The key is an admin key. It goes only to the hub, and never to the log or the board."""
+    try:
+        key = re.search(r"^(?:export )?CLIPROXY_MGMT_KEY=(.+)$", HUB_KEY.read_text(), re.M)[1].strip().strip("'\"")
+        hub = HUB.read_text().strip().rstrip("/")
+        web = urllib.request.build_opener(NoRedirect)
+
+        def call(path, body=None):
+            req = urllib.request.Request(f"{hub}/v0/management/{path}", body and json.dumps(body).encode(),
+                                         {"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+            with web.open(req, timeout=15) as res:
+                return json.load(res)
+        got = []
+        for a in call("auth-files")["files"]:
+            if a.get("provider") == "claude" and not a.get("disabled"):  # the hub puts the account's token in for $TOKEN$
+                ans = call("api-call", {"auth_index": a["auth_index"], "method": "GET", "url": "https://api.anthropic.com/api/oauth/usage",
+                                        "header": {"Authorization": "Bearer $TOKEN$", "anthropic-beta": "oauth-2025-04-20"}})
+                if ans["status_code"] != 200:
+                    raise ValueError
+                got.append(left(json.loads(ans["body"])))
+        return sorted((g for g in got if g is not None), reverse=True)
+    except Exception as e:  # print only the kind of error, its text could hold the key
+        code = getattr(e, "code", None)
+        print(f"quota read failed: {type(e).__name__} {code or ''}", flush=True)
+        return False if code in (401, 403) else None
 
 
 def ago(s):
@@ -275,6 +315,15 @@ class Page:
                 if dot != ".":
                     self.box(x + 2 * i, base - 2 * (len(rows) - j), 2, 2, c if dot == "#" else dot)
         return 2 * len(rows[0])
+
+    def battery(self, x, base, left, old=False):
+        """12 wide, 20 high. It has 7 steps, and the last one goes only at zero."""
+        edge = "soft" if old else "w"
+        self.box(x + 4, base - 20, 4, 2, edge)
+        self.box(x, base - 18, 12, 18, edge)
+        self.box(x + 2, base - 16, 8, 14, "k")
+        n = -int(-left * 7 // 100)
+        self.box(x + 2, base - 2 - 2 * n, 8, 2 * n, "r" if left <= 20 else "a" if left <= 50 else "P")
 
     def row(self, icons, x, base, end):
         """One icon for each thing. What does not fit becomes "+3"."""
@@ -346,14 +395,19 @@ def draw_head(items, srv, night=False, muted=False):
     return p.png()
 
 
-def draw_foot(news, busy, subs, hours, used, night=False):
-    """news: what speech() says, or None. busy and subs: how many sessions and subagents work now."""
+def draw_foot(news, busy, subs, hours, used, night=False, plans=(), old=False):
+    """news: what speech() says, or None. busy and subs: how many sessions and subagents work now.
+    plans: percent left for each account. old: that number is not fresh."""
     p = Page(62, night, "ground")
+    plans = plans[:4]
+    end = 308 - 16 * len(plans)
+    for n, pc in enumerate(plans):
+        p.battery(end + 4 + 16 * n, 26, pc, old)
     if news:
         p.icon(news[0], 12, 26, "w")
-        p.text(news[1], 40, 26, 268, BIG, "text")
+        p.text(news[1], 40, 26, end - 40, BIG, "text")
     else:
-        p.row([("session", "text")] * busy + [("subagent", "text")] * subs, 12, 26, 308)
+        p.row([("session", "text")] * busy + [("subagent", "text")] * subs, 12, 26, end)
     stats = [("hours", f"{hours:.1f}", "text")]
     if used:  # an old number is pale
         stats += [("tokens", used[0], "soft" if used[2] else "text"), ("cost", used[1], "soft" if used[2] else "text")]
@@ -415,7 +469,8 @@ def connect():
 
 def run():
     srv, checked, port = ("grey", "Checking"), 0, None
-    pool, job = ThreadPoolExecutor(1), None
+    pool, job = ThreadPoolExecutor(2), None
+    plans, asked, fresh, qjob = [], 0, 0, None  # percent left for each account
     view, top, button, touched, muted, prev = "home", 0, None, 0, False, None
     event, who, until = None, "", 0
     busy = time.time()  # when a session or a subagent last worked
@@ -425,6 +480,14 @@ def run():
             srv, job = job.result(), None
         if not job and time.time() - checked > SITE_POLL:
             job, checked = pool.submit(server), time.time()
+        if qjob and qjob.done():
+            got, qjob = qjob.result(), None
+            if got is False:
+                asked = float("inf")  # the hub locks out an address that tries a bad key again and again
+            elif got is not None:
+                plans, fresh = got, time.time()
+        if not qjob and HUB.exists() and time.time() - asked > QUOTA_POLL:
+            qjob, asked = pool.submit(quota), time.time()
         try:
             port = port or connect()
             items, subs, hours, error = read()
@@ -457,7 +520,8 @@ def run():
             if error or view == "list":
                 want |= {"mood": b"MOOD off\n", "list": image(0, draw_list(items, srv, error, top, dark, muted))}
             else:
-                foot = draw_foot(speech(m, srv, who), sum(i[0] == "running" for i in items), subs, hours, usage(datetime.now()), dark)
+                foot = draw_foot(speech(m, srv, who), sum(i[0] == "running" for i in items), subs, hours, usage(datetime.now()), dark,
+                                 plans, time.time() - fresh > 3 * QUOTA_POLL)
                 want |= {"head": image(0, draw_head(items, srv, dark, muted)), "foot": image(178, foot), "load": b"LOAD %d %d\n" % (sum(i[0] == "running" for i in items), subs), "grow": b"GROW %d\n" % (hours * 10), "mood": f"MOOD {m}\n".encode()}
             if "list" in shown and "list" not in want or "head" in shown and "head" not in want:
                 shown.clear()
@@ -567,6 +631,8 @@ def test():
         assert usage(now, f) == ("4.0M", "12", True)  # old numbers say how old they are
         put("2025-12-31", now)
         assert usage(now, f) is None  # nothing for today is not zero
+    pc = lambda *u: left(dict(zip(("five_hour", "seven_day"), [None if x is None else {"utilization": x} for x in u])))
+    assert [pc(0, 100), pc(None, 45), pc(80, 10), pc(None, None), pc(0, 0)] == [0, 55, 20, None, 100]
     class Port:  # a button that comes before the answer is kept
         lines = [b"BTN A\n", b"OK\n"]
         write = lambda self, data: None

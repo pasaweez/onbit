@@ -20,6 +20,7 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 - Shows one icon for each thread that waits for you.
 - Counts agent hours. This is the man-hour for agents: two agents that work for one hour at the same time are 2 agent hours. Sessions and subagents both count, from midnight. A session that waits for its subagent counts too.
 - Shows the tokens you used today, and about what they would cost at API prices.
+- Shows a battery for each Claude account on your [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) hub: how much of the plan is left. It counts the 5-hour or the weekly limit, whichever has less.
 - Is light from 06:00 to 18:00 and dark at night. The sun and the moon move with the time.
 
 ![One, two, three, four, and six sessions](docs/sessions.gif)
@@ -39,6 +40,7 @@ The pictures show example threads and numbers.
 | Window with a cross | Red: a website is down. Pale: the Mac is offline, or the first check is not done |
 | Hourglass | Agent hours today |
 | Lightning | Tokens today |
+| Battery | What is left of one Claude plan. Amber: 50% or less. Red: 20% or less. Black: nothing. A dull edge: the number is more than 15 minutes old |
 | Coin | About what the tokens would cost at API prices, in US dollars |
 
 | Button | Robot screen | Thread list |
@@ -83,7 +85,8 @@ You do not need a board. `tools/film.py` runs the same `scene.h` on a Mac and dr
 
 - The T3 Code tables are private to that app, so an update can break the reader. The screen then shows a red cross and the error.
 - The token count comes from the file behind T3 Code's usage page, and T3 Code decides when to update it. When the count is more than 30 minutes old, the numbers turn pale. After midnight there is no count until T3 Code updates the file.
-- It does not show your plan's 5-hour or weekly limit.
+- The batteries need the address of a CLIProxyAPI hub in `~/.config/wanderbit/hub-url`, and `CLIPROXY_MGMT_KEY=...` in `~/.config/home-server/cliproxy.env` (`HUB_KEY` in `mac/status.py`). Without them there are no batteries. This is an admin key: the script sends it only to the hub, every 5 minutes, and never to the log or the board. Set the file to mode `600`. macOS can block a script under launchd from an address on your local network (`No route to host`). A Tailscale address works, and it encrypts the key on the way.
+- The limits come from an address that Anthropic does not document, so it can change.
 - It only sees threads on the Mac it is plugged in to.
 - A question counts only when it is the last line of the reply.
 
