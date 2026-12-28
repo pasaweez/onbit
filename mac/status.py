@@ -33,6 +33,10 @@ join orchestration_v2_projection_runs r on r.thread_id = t.thread_id
 where t.archived_at is null and t.deleted_at is null
   and json_extract(t.payload_json, '$.lineage.parentThreadId') is null
 """
+# Subagents of every thread, also the ones that a subagent started.
+SUBAGENTS = """select s.status from orchestration_v2_projection_subagents s
+join orchestration_v2_projection_threads t on t.thread_id = s.thread_id
+where t.archived_at is null and t.deleted_at is null and s.completed_at is null"""
 LAST = """select json_extract(payload_json, '$.text') from orchestration_v2_projection_messages
 where thread_id = ? and role = 'assistant' order by created_at desc, message_id desc limit 1"""
 # The rule for "the turn ends with a question" is from tiny-pal (agent_log.py),
@@ -122,6 +126,10 @@ def threads(db, now):
             kind = "seen" if done and seen and seen >= done else "new"
         out.append((kind, title, (now - (done or when(asked) or now)).total_seconds(), tid, status, done))
     return sorted(out, key=lambda t: (ORDER.index(t[0]), t[2]))
+
+
+def subagents(db):
+    return sum(status in ACTIVE for status, in db.execute(SUBAGENTS))
 
 
 def up(url):
@@ -240,20 +248,25 @@ def clock():
     return datetime.now().strftime("%H:%M")
 
 
-def header(p, items, srv, error=None):
+def count(n, word):
+    return f"{n} {word}" + "s" * (n != 1)
+
+
+def header(p, items, srv, subs=0, error=None):
     waiting = [i for i in items if i[0] != "running"]
     running = len(items) - len(waiting)
     head = "Can't read T3 Code" if error else f"{len(waiting)} waiting" if waiting else "All clear"
     p.text(head, 10, 3, 170, 32, 23, "red" if error or any(i[0] == "ask" for i in items) else "amber" if waiting else "green", True)
-    if running and not error:
-        p.text(f"{running} working", 112, 9, 80, 24, 16, "blue", True)
+    if (running or subs) and not error:  # what works now
+        p.text(count(running, "session"), 112, 1, 72, 19, 14, "blue", True)
+        p.text(count(subs, "subagent"), 112, 17, 72, 19, 14, "blue", True)
     p.text(clock(), 236, 3, 74, 32, 23, "text", True, "right")
-    p.text(srv[1], 176, 9, 72, 24, 14, "red" if srv[0] == "red" else "dim", align="right")
+    p.text(srv[1], 184, 9, 64, 24, 14, "red" if srv[0] == "red" else "dim", align="right")
 
 
-def draw_list(items, srv, error=None, top=0, night=False):
+def draw_list(items, srv, error=None, top=0, night=False, subs=0):
     p = Page(240, night)
-    header(p, items, srv, error)
+    header(p, items, srv, subs, error)
     if error:
         p.text(error, 10, 60, 300, 40, 16, "dim")
     for n, (kind, title, age, *_) in enumerate(items[top:top + ROWS]):
@@ -269,9 +282,9 @@ def draw_list(items, srv, error=None, top=0, night=False):
     return p.png()
 
 
-def draw_head(items, srv, night=False):
+def draw_head(items, srv, night=False, subs=0):
     p = Page(38, night)
-    header(p, items, srv)
+    header(p, items, srv, subs)
     return p.png()
 
 
@@ -286,16 +299,16 @@ def draw_foot(line, small, muted, used=None, night=False):
 
 
 def read():
-    """(threads, None) or ([], why)."""
+    """(threads, running subagents, None) or ([], 0, why)."""
     try:
         db = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=2)
         try:
-            return threads(db, datetime.now(timezone.utc)), None
+            return threads(db, datetime.now(timezone.utc)), subagents(db), None
         finally:
             db.close()
     except (sqlite3.Error, ValueError, KeyError) as e:
         print(f"T3 read failed: {e}", flush=True)
-        return [], str(e)[:60]
+        return [], 0, str(e)[:60]
 
 
 PRESSED = []  # buttons that arrive while the Mac waits for an answer
@@ -343,7 +356,7 @@ def run():
             job, checked = pool.submit(server), time.time()
         try:
             port = port or connect()
-            items, error = read()
+            items, subs, error = read()
             old = view
             if button == "M":
                 muted = not muted
@@ -368,11 +381,11 @@ def run():
             dark, part = sky(datetime.now())
             want = {"sky": b"SKY %d %d\n" % (dark, part)}
             if error or view == "list":
-                want |= {"mood": b"MOOD off\n", "list": image(0, draw_list(items, srv, error, top, dark))}
+                want |= {"mood": b"MOOD off\n", "list": image(0, draw_list(items, srv, error, top, dark, subs))}
             else:
                 m = mood(items, srv, event)
                 foot = draw_foot(*speech(m, items, srv, who), muted, usage(datetime.now()), dark)
-                want |= {"head": image(0, draw_head(items, srv, dark)), "foot": image(178, foot), "mood": f"MOOD {m}\n".encode()}
+                want |= {"head": image(0, draw_head(items, srv, dark, subs)), "foot": image(178, foot), "mood": f"MOOD {m}\n".encode()}
             if "list" in shown and "list" not in want or "head" in shown and "head" not in want:
                 shown.clear()
             send = {k: v for k, v in want.items() if shown.get(k) != v} or {"ping": b"PING\n"}
@@ -406,7 +419,8 @@ def test():
       create table orchestration_v2_projection_threads(thread_id, title, payload_json, archived_at, deleted_at);
       create table orchestration_v2_projection_runs(thread_id, ordinal, status, completed_at, requested_at);
       create table orchestration_v2_projection_messages(message_id, thread_id, role, created_at, payload_json);
-      create table orchestration_v2_projection_runtime_requests(thread_id, status);""")
+      create table orchestration_v2_projection_runtime_requests(thread_id, status);
+      create table orchestration_v2_projection_subagents(thread_id, status, completed_at);""")
     T = "2026-01-01T0%d:00:00.000Z"
 
     def add(name, status, pending=False, archived=None, **payload):
@@ -430,6 +444,9 @@ def test():
         db.execute("insert into orchestration_v2_projection_messages values(?,'question','assistant',?,?)", (n, T % n, json.dumps({"text": text})))
     got = {t: k for k, t, *_ in threads(db, when(T % 5))}
     assert got == {"run": "running", "ask": "ask", "new": "new", "seen": "seen", "bad": "failed", "woke": "new", "question": "ask"}, got
+    db.executemany("insert into orchestration_v2_projection_subagents values(?,?,?)", [
+        ("run", "running", None), ("child", "running", None), ("run", "completed", T % 1), ("archived", "running", None)])
+    assert subagents(db) == 2 and [count(n, "session") for n in (0, 1, 2)] == ["0 sessions", "1 session", "2 sessions"]
     assert not asks("เสร็จแล้ว\nEN: Done.") and asks("Ready?") and not asks("")
     was = {"a": ("running", None)}
     for item, want in [(("new", "", 1, "a", "completed", "t1"), "done"), (("ask", "", 1, "a", "completed", "t1"), "ask"),
@@ -477,7 +494,7 @@ if __name__ == "__main__":
     if "--test" in sys.argv:
         test()
     elif "--png" in sys.argv:
-        items, error = read()
-        pathlib.Path(sys.argv[sys.argv.index("--png") + 1]).write_bytes(draw_list(items, server(), error, 0, sky(datetime.now())[0]))
+        items, subs, error = read()
+        pathlib.Path(sys.argv[sys.argv.index("--png") + 1]).write_bytes(draw_list(items, server(), error, 0, sky(datetime.now())[0], subs))
     else:
         run()

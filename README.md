@@ -12,6 +12,7 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 - Finds something to do while a thread waits for you: ball, plant, book, skipping rope, dance, snack, butterfly, or a walk. An amber mark stays on the screen, and sometimes the robot knocks on the glass.
 - Sleeps when nothing has happened for 15 minutes.
 - Smokes when one of your websites is down.
+- Counts the sessions and the subagents that work now.
 - Shows the tokens you used today, and what they would cost at API prices.
 - Is light from 06:00 to 18:00 and dark at night. The sun and the moon move with the time.
 

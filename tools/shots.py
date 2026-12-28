@@ -27,7 +27,7 @@ for night in (0, 1):
     for m in ("idle", "work", "ask", "wait", "done", "fail", "sleep"):
         srv = ("red", "Down: inlay") if m == "fail" else ("green", "Sites up")
         items = [] if m == "idle" else film.ITEMS
-        head, foot = s.draw_head(items, srv, night), s.draw_foot(*s.speech(m, items, srv, film.ITEMS[1][1]), False, film.USED, night)
+        head, foot = s.draw_head(items, srv, night, film.SUBS), s.draw_foot(*s.speech(m, items, srv, film.ITEMS[1][1]), False, film.USED, night)
         ans = [s.say(port, v) for v in (b"SKY %d 40\n" % night, s.image(0, head), s.image(178, foot), f"MOOD {m}\n".encode())]
         time.sleep(2.2)
         im, ms = shot(night)

@@ -16,6 +16,7 @@ MOOD = {m: n for n, m in enumerate("off idle work ask wait done fail sleep love 
 ACT = {a: n for n, a in enumerate("calm stroll ball plant book rope dance snack chase stretch knock sweat think frenzy eureka sip".split())}
 ITEMS = [("running", "Operation Paper Boat: demo", 60, "a", "running", None), ("ask", "Operation Tall Ladder: demo", 60, "b", "completed", "t"),
          ("seen", "Operation Slow River: demo", 9999, "c", "completed", "t")]
+SUBS = 3
 USED = ("42.6M tokens", "$24 at API rates")  # example numbers
 
 
@@ -30,7 +31,7 @@ def film(night, part, *steps, ms=50):
         srv = ("red", "Down: inlay") if m == "fail" else ("green", "Sites up")
         items = [] if m in ("idle", "love") else ITEMS[1:] if m in ("wait", "sleep") else ITEMS
         key = "idle" if m in ("love", "dizzy") else m
-        head = Image.open(io.BytesIO(s.draw_head(items, srv, night))).convert("RGB")
+        head = Image.open(io.BytesIO(s.draw_head(items, srv, night, SUBS if m not in ("idle", "love", "wait", "sleep") else 0))).convert("RGB")
         foot = Image.open(io.BytesIO(s.draw_foot(*s.speech(key, items, srv, ITEMS[1][1]), False, USED, night))).convert("RGB")
         for _ in range(-(-int(sec * 1000) // ms)):
             im = Image.new("RGB", (320, 240))
@@ -57,7 +58,7 @@ if __name__ == "__main__":
     pick = lambda night, part, m, a, at: film(night, part, (m, "calm", 1), (m, a, at))[-1]
     sheet([pick(0, 20, "work", "", 2), film(0, 35, ("ask", "", 1.6))[-1], film(0, 50, ("done", "", 1.6))[-1], film(0, 65, ("fail", "", 2))[-1],
            pick(0, 80, "wait", "plant", 9), pick(1, 20, "wait", "book", 4), pick(1, 40, "wait", "chase", 5), film(1, 55, ("sleep", "", 6))[-1],
-           pick(1, 75, "idle", "dance", 4), Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", "Sites up"), night=False))).convert("RGB"),
-           Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", "Sites up"), night=True))).convert("RGB"), pick(1, 90, "work", "sip", 4)], 4, R / "docs/moods.png")
+           pick(1, 75, "idle", "dance", 4), Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", "Sites up"), night=False, subs=SUBS))).convert("RGB"),
+           Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", "Sites up"), night=True, subs=SUBS))).convert("RGB"), pick(1, 90, "work", "sip", 4)], 4, R / "docs/moods.png")
     gif(film(0, 30, ("work", "calm", 2), ("work", "eureka", 3.2), ("done", "", 5), ("wait", "calm", 1), ("wait", "plant", 10.5))
         + film(1, 40, ("wait", "calm", 1), ("wait", "chase", 11), ("ask", "", 3), ("love", "", 2.5), ("sleep", "", 6)), R / "docs/wanderbit.gif")
