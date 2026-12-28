@@ -87,7 +87,7 @@ struct Pose {
 static uint8_t ink(char c) {
   switch (c) {
     case 'P': return C_BODY; case 'c': return C_EYE; case 'd': return C_TEAL; case 'a': return C_AMBER;
-    case 'r': return C_RED; case 'g': return C_GREEN; case 'x': return C_DIM; case 'p': return C_PINK; default: return C_INK;
+    case 'r': return C_RED; case 'g': return C_GREEN; case 'x': return C_DIM; case 'p': return C_PINK; case 'w': return C_WHITE; default: return C_INK;
   }
 }
 
@@ -168,6 +168,9 @@ static const uint8_t SECONDS[ACTS] = {0, 5, 9, 10, 10, 8, 8, 9, 10, 5, 5, 4, 5, 
 static bool night;
 static float dayPart = .5f;  // 0 at the start of this day or night, 1 at its end
 static int load = 1;         // sessions that work now. Each number has its own way to work.
+static int subs = 0;         // subagents that work now: one small robot for each, up to six
+static float grown = 0;      // agent hours today: one flower for each hour, one tree for each ten
+static bool catNow;          // tools/sim.cpp calls the cat with this
 static int forced = -1;      // tools/sim.cpp picks the act with this
 
 // One jump: crouch, fly, land. The body is long in the air and flat on the ground.
@@ -212,6 +215,84 @@ static void sky(float t, float mix) {
     px.fillRect(gx, GROUND - 3, 2, 4, C_GROUND);
     px.fillRect(gx + 3 + w, GROUND - 6, 2, 7, C_GROUND);
   }
+}
+
+// The garden is a count that you can see. The last flower is as tall as the part of the hour that is done.
+static void garden(float t, float dt) {
+  static const int16_t FLOWER[] = {38, 282, 66, 254, 96, 226, 10, 310, 122, 198}, TREE[] = {22, 298, 54, 270, 84, 240};
+  static const uint8_t col[] = {C_PINK, C_AMBER, C_WHITE, C_RED, C_BLUE};
+  static float now;
+  now += max(-6 * dt, min(6 * dt, grown - now));  // grows on the screen, also after a start
+  for (int k = 0; k < 6; k++) {
+    const float s = ease((now - 10 * (k + 1)) * 2 + .3f);
+    if (s <= 0) break;
+    const int x = TREE[k], h = (30 + k % 3 * 6) * s, w = 2 * (sinf(t * .8f + k) > .5f);
+    px.fillRect(x - 2, GROUND - h, 4, h, C_DIM);
+    px.fillCircle(x + w, GROUND - h, 15 * s, C_SOIL);
+    px.fillCircle(x + w - 4, GROUND - h - 4, 8 * s, C_GROUND);
+  }
+  const float f = now >= 60 ? 10 : now - 10 * floorf(now / 10);
+  for (int k = 0; k < 10; k++) {
+    const float s = clamp01(f - k);
+    if (s <= 0) break;
+    const int x = FLOWER[k], h = 2 + (12 + k % 3 * 4) * s, w = 2 * (sinf(t * 1.6f + x * .03f) > .2f);
+    px.fillRect(x, GROUND - h, 2, h, C_GREEN);
+    if (s > .4f) px.fillRect(x - 2, GROUND - h / 2, 2, 2, C_GREEN);
+    if (s < .8f) { px.fillRect(x + w, GROUND - h - 2, 2, 2, col[k % 5]); continue; }  // a bud
+    px.fillRect(x + w - 2, GROUND - h - 4, 6, 2, col[k % 5]); px.fillRect(x + w, GROUND - h - 6, 2, 6, col[k % 5]);
+    px.fillRect(x + w, GROUND - h - 4, 2, 2, col[k % 5] == C_AMBER ? C_WHITE : C_AMBER);
+  }
+}
+
+static void sprite(const char* const* rows, int n, int x, int y, bool flip) {  // x is the middle, y the ground
+  const int w = strlen(rows[0]);
+  for (int r = 0; r < n; r++)
+    for (int k = 0; k < w; k++)
+      if (rows[r][flip ? w - 1 - k : k] != '.') px.fillRect((x / 2 - w / 2 + k) * 2, y - 2 * (n - r), 2, 2, ink(rows[r][flip ? w - 1 - k : k]));
+}
+
+// The helpers carry boxes from the left to the right and run back for more.
+static void crew(float t, float dt) {
+  static const char* const HELPER[] = {"...a...", "kkkkkkk", "kPPPPPk", "kckkkck", "kPPPPPk", "kkkkkkk"};
+  static float here;
+  here += max(-3 * dt, min(3 * dt, min(6, subs) - here));
+  for (int k = 0; k < 6; k++) {
+    const float s = clamp01(here - k);
+    if (s <= 0) break;
+    const float v = part(t, 7.5f + k % 3 * 1.7f, k * .37f + .1f);
+    const bool right = v < .5f, step = part(t, .24f, k * .3f) < .5f;
+    const int x = 16 + (right ? v * 2 : 2 - v * 2) * 288, y = STAGE_H - 2 + (1 - s) * 24;
+    px.fillRect(x - 4 + (step ? 0 : 2), y - 2, 2, 2, C_TEAL); px.fillRect(x + (step ? 4 : 2), y - 2, 2, 2, C_TEAL);
+    sprite(HELPER, 6, x, y - 2 - 2 * step, !right);
+    if (right) {
+      const int by = y - 24 - 2 * step;
+      px.fillRect(x - 6, by, 12, 10, C_INK); px.fillRect(x - 4, by + 2, 8, 6, C_AMBER); px.fillRect(x - 4, by + 4, 8, 2, C_DIM);
+    }
+  }
+}
+
+// A cat comes by sometimes when the desk is quiet. Returns its x, or -1.
+static int cat(float dt, bool quiet) {
+  static const char* const WALK[2][8] = {
+    {"..........a.a.", ".a........aaaa", "a.........akak", "a..aaaaaaaaapa", ".aaawaawaaaaa.", "..aaaaaaaaaa..", "..a.a....a.a..", ".a...a..a...a."},
+    {"..........a.a.", "a.........aaaa", "a.........akak", "a..aaaaaaaaapa", ".aaawaawaaaaa.", "..aaaaaaaaaa..", "...aa....aa...", "...aa....aa..."}};
+  static const char* const SIT[2][10] = {
+    {"....a..a.", "....aaaa.", "....kaak.", "....aapa.", "...aaaw..", "..waaaw..", ".aaaaaa..", ".awaaa.a.", "a.aaaa.a.", "aa.aaaaa."},
+    {"....a..a.", "....aaaa.", "....aaaa.", "....aapa.", "...aaaw..", "..waaaw..", ".aaaaaa..", ".awaaa.a.", "..aaaa.a.", "aaaaaaaa."}};
+  static float x = -30, wait = 240, sits;  // the first visit is after four minutes
+  if (catNow) { catNow = false; wait = 0; }
+  if (x < -20) {
+    if (!quiet || (wait -= dt) > 0) return -1;
+    x = -20; sits = 24;
+  }
+  const bool in = x < 62 && sits > 0, out = sits <= 0 || !quiet;
+  const float t = sits * 2;
+  if (out) sits = 0;
+  if (in && !out) x += 34 * dt; else if (out) x -= (quiet ? 34 : 90) * dt; else sits -= dt;  // runs away when work starts
+  if (x < -20) { x = -30; wait = 480 + random(600); return -1; }
+  if (!in && !out) sprite(SIT[part(t, 5, 0) < .12f], 10, x, GROUND + 6, false);
+  else sprite(WALK[part(x, 14, 0) < .5f], 8, x, GROUND + 6, out);
+  return x;
 }
 
 static void bubble(int x, int y, int s, uint8_t c) {
@@ -419,6 +500,7 @@ static void drawMascot(Mood mood, uint32_t since) {
   c.eyes = p.eyes; c.mouth = p.mouth; c.gx = p.gx; c.gy = p.gy; c.lift = p.lift; c.lamp = p.lamp;
 
   sky(t, mix);
+  garden(t, dt);
   const int cx = x + c.dx, G = GROUND + 2;
   const float base = G - c.y;
   const int hand = G - 36 * c.zoom - c.armR * 24 * c.zoom - c.y, headY = G - (c.legs * 12 + 68) * c.tall * c.zoom - c.y;
@@ -432,6 +514,8 @@ static void drawMascot(Mood mood, uint32_t since) {
     px.fillCircle(cx, by, 16, C_INK); px.fillCircle(cx, by, 14, C_PINK);
     for (int k = 0; k < 3; k++) px.fillCircle(cx + cosf(r + k * 2.09f) * 8, by + sinf(r + k * 2.09f) * 8, 3, C_WHITE);
   }
+  const int guest = cat(dt, free || mood == SLEEP);
+  if (guest > 0 && c.eyes == OPEN && act == CALM) { c.gx = -1; c.gy = 1; }  // looks at the cat
   bot(cx, base, c);
 
   auto laptop = [&](int lx, float open) {  // the back of a laptop. It opens and folds.
@@ -590,5 +674,6 @@ static void drawMascot(Mood mood, uint32_t since) {
   if (mood == DIZZY)
     for (int k = 0; k < 4; k++) art(STAR, 3, cx + cosf(t * 5 + k * 1.57f) * 62 - 6, 26 + sinf(t * 5 + k * 1.57f) * 12, 4, C_AMBER);
 
+  crew(t, dt);
   px.show();
 }
