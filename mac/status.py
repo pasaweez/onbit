@@ -385,14 +385,14 @@ def run():
             else:
                 m = mood(items, srv, event)
                 foot = draw_foot(*speech(m, items, srv, who), muted, usage(datetime.now()), dark)
-                want |= {"head": image(0, draw_head(items, srv, dark, subs)), "foot": image(178, foot), "mood": f"MOOD {m}\n".encode()}
+                want |= {"head": image(0, draw_head(items, srv, dark, subs)), "foot": image(178, foot), "load": b"LOAD %d\n" % sum(i[0] == "running" for i in items), "mood": f"MOOD {m}\n".encode()}
             if "list" in shown and "list" not in want or "head" in shown and "head" not in want:
                 shown.clear()
             send = {k: v for k, v in want.items() if shown.get(k) != v} or {"ping": b"PING\n"}
             for k, v in send.items():
                 ans = say(port, v)
                 if k != "ping" or ans != "OK":
-                    print(f"{datetime.now():%H:%M:%S} {k} {v.decode().strip() if k in ('mood', 'sky') else len(v)} {ans}", flush=True)
+                    print(f"{datetime.now():%H:%M:%S} {k} {v.decode().strip() if k in ('mood', 'sky', 'load') else len(v)} {ans}", flush=True)
                 if ans != "OK":
                     shown.clear()
                     break

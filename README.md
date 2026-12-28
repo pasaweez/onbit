@@ -7,6 +7,7 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 ## What it does
 
 - Types on a laptop while a thread runs in T3 Code. Now and then it sweats, drinks coffee, or has an idea.
+- Works in a different way for each number of sessions. One: it types. Two: it runs between two desks. Three: it juggles three windows. Four or more: it juggles on a ball, with one window for each session, up to six.
 - Jumps and plays a tune when an agent asks a question. It stops after 45 seconds.
 - Celebrates for 12 seconds when a job is done.
 - Finds something to do while a thread waits for you: ball, plant, book, skipping rope, dance, snack, butterfly, or a walk. An amber mark stays on the screen, and sometimes the robot knocks on the glass.
@@ -15,6 +16,8 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 - Counts the sessions and the subagents that work now.
 - Shows the tokens you used today, and what they would cost at API prices.
 - Is light from 06:00 to 18:00 and dark at night. The sun and the moon move with the time.
+
+![One, two, three, four, and six sessions](docs/sessions.gif)
 
 ![Twelve screens by day and by night](docs/moods.png)
 

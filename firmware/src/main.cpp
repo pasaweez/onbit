@@ -2,6 +2,7 @@
 // Protocol at 230400 baud: "IMG <bytes> <crc32 hex> <y>\n" + PNG, or "PING\n".
 // "MOOD work" shows the mascot between the header and the speech box; "MOOD off" hides it.
 // "SKY <1 at night> <0 to 100>" sets the colors and how far the sun or the moon is on its way.
+// "LOAD <n>" is how many sessions work now. It changes the way the robot works.
 // "SHOT" sends the mascot picture back: "SHOT <bytes> <ms to draw a frame>\n" + 4-bit pixels.
 // "SND ask 180" and "SND done 180" play a tune at that volume (0 to 255).
 // Sends "BTN A", "BTN B" or "BTN C" on a press, "BTN M" when B is held.
@@ -131,6 +132,7 @@ void loop() {
       mood = stale ? OFF : m;
       Serial.println(stale && m != OFF ? "ERR stale" : "OK");  // "off" comes before the list, so it is always fine
     }
+    else if (sscanf(line.c_str(), "LOAD %u", &len) == 1) { load = min(len, 99u); Serial.println("OK"); }
     else if (line == "SHOT") {
       Serial.printf("SHOT %u %u\n", (unsigned)stage.bufferLength(), (unsigned)drawMs);
       Serial.write((uint8_t*)stage.getBuffer(), stage.bufferLength());

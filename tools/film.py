@@ -2,7 +2,7 @@
 
   uv run --with pyserial --with pillow --with pyobjc-framework-Cocoa --no-project python tools/film.py
 
-Writes docs/moods.png and docs/wanderbit.gif. Needs clang++ and ffmpeg."""
+Writes docs/moods.png, docs/wanderbit.gif, and docs/sessions.gif. Needs clang++ and ffmpeg."""
 import io, pathlib, subprocess, sys
 from PIL import Image
 R = pathlib.Path(__file__).parents[1]
@@ -16,20 +16,22 @@ MOOD = {m: n for n, m in enumerate("off idle work ask wait done fail sleep love 
 ACT = {a: n for n, a in enumerate("calm stroll ball plant book rope dance snack chase stretch knock sweat think frenzy eureka sip".split())}
 ITEMS = [("running", "Operation Paper Boat: demo", 60, "a", "running", None), ("ask", "Operation Tall Ladder: demo", 60, "b", "completed", "t"),
          ("seen", "Operation Slow River: demo", 9999, "c", "completed", "t")]
+NAMES = "Paper Boat", "Blue Kite", "Long Road", "Red Fox", "Cold Lake", "Tin Drum"
 SUBS = 3
 USED = ("42.6M tokens", "$24 at API rates")  # example numbers
 
 
 def film(night, part, *steps, ms=50):
-    """Frames for steps of (mood, act, seconds)."""
-    args = [f"{MOOD[m]}:{ACT.get(a, -1)}:{sec}" for m, a, sec in steps]
+    """Frames for steps of (mood, act, seconds) or (mood, act, seconds, sessions)."""
+    steps = [(*step, 1)[:4] for step in steps]
+    args = [f"{MOOD[m]}:{ACT.get(a, -1)}:{sec}:{n}" for m, a, sec, n in steps]
     raw = subprocess.run([SIM, str(ms), str(int(night)), str(part), *args], stdout=subprocess.PIPE, check=True).stdout
     size, n, out = 320 * 140 * 3, 0, []
     h = ((18 if night else 6) + part * .12) % 24
     s.clock = lambda: f"{int(h):02}:{int(h % 1 * 60):02}"
-    for m, _, sec in steps:
+    for m, _, sec, busy in steps:
         srv = ("red", "Down: inlay") if m == "fail" else ("green", "Sites up")
-        items = [] if m in ("idle", "love") else ITEMS[1:] if m in ("wait", "sleep") else ITEMS
+        items = [] if m in ("idle", "love") else ITEMS[1:] if m in ("wait", "sleep") else [("running", f"Operation {name}: demo", 60, name, "running", None) for name in NAMES[:busy]] + ITEMS[1:]
         key = "idle" if m in ("love", "dizzy") else m
         head = Image.open(io.BytesIO(s.draw_head(items, srv, night, SUBS if m not in ("idle", "love", "wait", "sleep") else 0))).convert("RGB")
         foot = Image.open(io.BytesIO(s.draw_foot(*s.speech(key, items, srv, ITEMS[1][1]), False, USED, night))).convert("RGB")
@@ -62,3 +64,4 @@ if __name__ == "__main__":
            Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", "Sites up"), night=True, subs=SUBS))).convert("RGB"), pick(1, 90, "work", "sip", 4)], 4, R / "docs/moods.png")
     gif(film(0, 30, ("work", "calm", 2), ("work", "eureka", 3.2), ("done", "", 5), ("wait", "calm", 1), ("wait", "plant", 10.5))
         + film(1, 40, ("wait", "calm", 1), ("wait", "chase", 11), ("ask", "", 3), ("love", "", 2.5), ("sleep", "", 6)), R / "docs/wanderbit.gif")
+    gif(film(0, 30, ("work", "calm", 4, 1), ("work", "calm", 9, 2), ("work", "", 7, 3)) + film(1, 45, ("work", "", 6, 4), ("work", "", 6, 6)), R / "docs/sessions.gif")

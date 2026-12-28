@@ -111,6 +111,7 @@ static const uint8_t SECONDS[ACTS] = {0, 5, 9, 10, 10, 8, 8, 9, 10, 5, 5, 4, 5, 
 
 static bool night;
 static float dayPart = .5f;  // 0 at the start of this day or night, 1 at its end
+static int load = 1;         // sessions that work now. Each number has its own way to work.
 static int forced = -1;      // tools/sim.cpp picks the act with this
 
 // One jump: crouch, fly, land. The body is long in the air and flat on the ground.
@@ -161,7 +162,9 @@ static void bubble(int x, int y, int s, uint8_t c) {
 
 static void drawMascot(Mood mood, uint32_t since) {
   static float x = 160, goal = 160, tallV, mix = -1;
-  static uint32_t blinkAt, gazeAt, actAt, last;
+  static uint32_t blinkAt, gazeAt, actAt, last, deskAt;
+  static int wasLoad = 1;
+  static float desks, jug;  // 0 to 1: the two desks and the windows in the air come and go
   static int gx, gy, act, before, sinceKnock;
   static Mood was = OFF;
   static Pose c;  // what is on the screen
@@ -195,6 +198,7 @@ static void drawMascot(Mood mood, uint32_t since) {
     else if (act != CALM) act = CALM;
     else {
       if (mood == WAIT && ++sinceKnock > 2) { act = KNOCK; sinceKnock = 0; }
+      else if (mood == WORK && load > 2) act = before == SWEAT ? FRENZY : SWEAT;
       else do act = free ? random((long)STROLL, (long)KNOCK) : random((long)SWEAT, (long)ACTS); while (act == before);
       before = act;
     }
@@ -202,6 +206,11 @@ static void drawMascot(Mood mood, uint32_t since) {
     if (act == STROLL) goal = x > 160 ? 70 + random(50) : 200 + random(50);
     else if (free && act != CALM) goal = 135;  // room for a thing on the right
   }
+  if (mood == WORK && load != wasLoad) { tallV -= 3.5f; goal = 160; act = CALM; actAt = deskAt = now; actLen = 3; }
+  wasLoad = load;
+  const bool two = mood == WORK && load == 2, juggles = mood == WORK && load > 2;
+  if (two && act == CALM && now >= deskAt) { deskAt = now + 3800 + random(2200); goal = goal == 92 ? 228 : 92; }  // runs to the other desk
+  if (juggles && load > 3) goal = 160 + sinf(t * .8f) * 34;  // rolls on a ball
   const float a = (now - actAt) / 1000.0f, u = a / actLen;
 
   if (now > blinkAt + 160) blinkAt = now + 2500 + random(1900);
@@ -218,10 +227,10 @@ static void drawMascot(Mood mood, uint32_t since) {
     if (u < .72f) goal = 160 + sinf(bug * .9f) * 70;
   }
   const bool loud = mood == ASK || mood == DONE_ || mood == FAIL || mood == LOVE || mood == DIZZY;
-  const bool walking = fabsf(goal - x) > 2 && !loud;
-  if (fabsf(goal - x) > 2) x += (goal > x ? 1 : -1) * min(fabsf(goal - x), (act == CHASE ? 75 : 55) * dt);
+  const bool walking = fabsf(goal - x) > 2 && !loud && !juggles;
+  if (fabsf(goal - x) > 2) x += (goal > x ? 1 : -1) * min(fabsf(goal - x), (two ? 105 : act == CHASE ? 75 : 55) * dt);
   if (walking) {
-    const float s = part(t, .36f, 0);
+    const float s = part(t, two ? .24f : .36f, 0);
     p.lift = s < .5f ? 1 : 2; p.gx = goal > x ? 1 : -1; p.gy = 0;
     p.y = fabsf(sinf(s * 6.28f)) * 4; p.lean = p.gx * .5f;
     p.armL = s < .5f ? .5f : 0; p.armR = s < .5f ? 0 : .5f;
@@ -264,8 +273,17 @@ static void drawMascot(Mood mood, uint32_t since) {
       if (age < 1.8f) { p.eyes = SHUT; p.mouth = TALK; p.tall = 1.12f; p.armL = p.armR = 1.4f; }  // yawns first
       else { p.eyes = SHUT; p.mouth = SMALL; p.lamp = 'x'; p.tall = .97f + .05f * sinf(t * 1.4f); }
     }
+  } else if (juggles) {
+    props = act != CALM;
+    const float s = sinf(t * 7.5f);
+    p.gy = -1; p.gx = s > .4f ? 1 : s < -.4f ? -1 : 0; p.armL = .55f - s * .35f; p.armR = .55f + s * .35f;
+    p.tall = .97f + .04f * fabsf(s); p.mouth = act == FRENZY ? TALK : SMALL; p.lamp = part(t, .5f, 0) < .5f ? 'a' : 'x';
+    if (load > 3) {  // small, on a ball, and its feet never stop
+      p.zoom = .78f; p.y = 27; p.lift = part(t, .24f, 0) < .5f ? 1 : 2; p.lean = -cosf(t * .8f) * .9f + s * .3f;
+      p.eyes = part(t, 2.6f, 0) < .3f ? WIDE : p.eyes;
+    }
   } else if (mood == WORK && !walking) {
-    p.lap = 1; p.gy = 1; p.gx = (int)(t * 1.4f) % 3 - 1;  // reads along the line
+    p.lap = !two; p.gy = 1; p.gx = (int)(t * 1.4f) % 3 - 1;  // reads along the line
     p.mouth = SMALL; p.lamp = part(t, .8f, 0) < .5f ? 'a' : 'x'; p.y = part(t, .26f, 0) < .5f ? 0 : 1;
     props = act != CALM;
     switch (act) {
@@ -336,6 +354,7 @@ static void drawMascot(Mood mood, uint32_t since) {
   c.armL += (p.armL - c.armL) * f; c.armR += (p.armR - c.armR) * f; c.lean += (p.lean - c.lean) * f;
   c.y += (p.y - c.y) * quick; c.dx += (p.dx - c.dx) * quick;
   c.zoom += (p.zoom - c.zoom) * slow; c.legs += (p.legs - c.legs) * f; c.lap += (p.lap - c.lap) * slow;
+  desks += (two - desks) * slow; jug += (juggles - jug) * slow;
   c.eyes = p.eyes; c.mouth = p.mouth; c.gx = p.gx; c.gy = p.gy; c.lift = p.lift; c.lamp = p.lamp;
 
   sky(t, mix);
@@ -347,14 +366,41 @@ static void drawMascot(Mood mood, uint32_t since) {
   if (props && act == ROPE && part(a, .66f, 0) > .5f) {  // the rope is behind the body on its way up
     for (int k = 0; k <= 20; k++) { float q = k / 10.0f - 1; stage.fillRect(cx + q * 52, G - 40 - (1 - q * q) * 78 * sinf((part(a, .66f, 0) - .5f) * 6.28f), 3, 3, C_RED); }
   }
+  if (juggles && load > 3 && jug > .3f) {  // the ball turns with the way it rolls
+    const int by = G - 12; const float r = x / 14;
+    stage.fillCircle(cx, by, 16, C_INK); stage.fillCircle(cx, by, 14, C_PINK);
+    for (int k = 0; k < 3; k++) stage.fillCircle(cx + cosf(r + k * 2.09f) * 8, by + sinf(r + k * 2.09f) * 8, 3, C_WHITE);
+  }
   bot(cx, base, c);
 
-  if (c.lap > .06f) {  // the back of a laptop. It opens and folds.
-    const int h = 34 * c.lap;
-    stage.fillRect(cx - 42, G - 4 - h, 84, h, C_INK);
-    if (h > 8) stage.fillRect(cx - 38, G - h, 76, h - 4, C_GREY);
-    if (h > 24) stage.fillRect(cx - 5, G - 4 - h / 2 - 5, 10, 10, C_AMBER);
-    stage.fillRect(cx - 52, G - 5, 104, 7, C_INK);
+  auto laptop = [&](int lx, float open) {  // the back of a laptop. It opens and folds.
+    if (open < .06f) return;
+    const int h = 34 * open;
+    stage.fillRect(lx - 42, G - 4 - h, 84, h, C_INK);
+    if (h > 8) stage.fillRect(lx - 38, G - h, 76, h - 4, C_GREY);
+    if (h > 24) stage.fillRect(lx - 5, G - 4 - h / 2 - 5, 10, 10, C_AMBER);
+    stage.fillRect(lx - 52, G - 5, 104, 7, C_INK);
+  };
+  laptop(cx, c.lap);
+  laptop(92, desks); laptop(228, desks);
+  if (desks > .8f && mood == WORK)
+    for (int d = 0; d < 2; d++) for (int k = 0; k < 3; k++) {  // both jobs go on. The one with the robot is faster.
+      const int lx = d ? 228 : 92; const bool here = fabsf(x - lx) < 20; const float v = part(t, here ? 1.6f : 4.5f, k / 3.0f + d * .2f);
+      if (v < .85f) art(CODE[(k + d) % 3], 5, lx + (here ? (k - 1) * 22 + (k > 0 ? 38 : -46) : (k - 1) * 26 - 6), (here ? 78 : 84) - v * 76, 4, d ? C_RED : C_BLUE);
+    }
+  if (jug > .15f) {  // one window in the air for each session, up to six
+    static const uint8_t col[] = {C_BLUE, C_RED, C_GREEN, C_AMBER, C_PINK, C_TEAL};
+    const int n = min(6, max(3, load)); const float turn = (.38f * n + .5f) * (act == FRENZY ? .75f : 1);
+    static float phase; phase = part(phase + dt / turn, 1, 0);
+    const int hx = 64 * c.zoom + 4, hy = G - 58 * c.zoom - c.y;
+    for (int k = 0; k < n; k++) {
+      const float v = part(phase, 1, (float)k / n), q = part(v * 2, 1, 0), dir = v < .5f ? 1 : -1;
+      const int wx = cx + dir * (q * 2 - 1) * hx, wy = hy - 4 * q * (1 - q) * (hy - 13), w = 20 * jug, h = 16 * jug;
+      stage.fillRect(wx - w / 2 - 2, wy - h / 2 - 2, w + 4, h + 4, C_INK);
+      stage.fillRect(wx - w / 2, wy - h / 2, w, h, C_WHITE);
+      stage.fillRect(wx - w / 2, wy - h / 2, w, 5, col[k]);
+      if (jug > .8f) { stage.fillRect(wx - 7, wy + 1, 10, 2, C_GREY); stage.fillRect(wx - 7, wy + 4, 6, 2, C_GREY); }
+    }
   }
   if (mood == WORK && c.lap > .8f && act != THINK && act != SIP) {
     const float pace = act == FRENZY ? 1.3f : 3.2f;
