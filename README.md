@@ -1,8 +1,6 @@
-# Faotoh
+# Wanderbit
 
 A small desk companion on an M5Stack Gray. A robot on the screen shows what your coding agents are doing, and plays a sound when one needs you.
-
-Faotoh is Thai for "watching the desk" (เฝ้าโต๊ะ).
 
 ![The eight screens](docs/moods.png)
 
@@ -38,7 +36,7 @@ uvx --from platformio --with pip pio run -d firmware -t upload
 mac/start.sh
 ```
 
-`start.sh` runs until you log out. To stop it, use `launchctl remove faotoh`. The log is `~/Library/Logs/faotoh.log`.
+`start.sh` runs until you log out. To stop it, use `launchctl remove wanderbit`. The log is `~/Library/Logs/wanderbit.log`.
 
 Flashing replaces what is on the board. `tools/backup.py` saves the old content first.
 

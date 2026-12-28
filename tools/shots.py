@@ -1,5 +1,5 @@
 """Show each mood on the board and save what the board drew to docs/moods.png.
-Stop the Mac side first: launchctl remove faotoh
+Stop the Mac side first: launchctl remove wanderbit
 
   uv run --with pyserial --with pillow --with pyobjc-framework-Cocoa --no-project python tools/shots.py
 """
