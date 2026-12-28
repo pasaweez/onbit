@@ -1,21 +1,25 @@
 // Status screen for M5Stack Gray. The Mac draws; this only shows PNG frames.
 // Protocol at 230400 baud: "IMG <bytes> <crc32 hex> <y>\n" + PNG, or "PING\n".
 // "MOOD work" shows the mascot between the header and the speech box; "MOOD off" hides it.
-// "SHOT" sends the mascot picture back: "SHOT <bytes>\n" + 4-bit pixels.
+// "SKY <1 at night> <0 to 100>" sets the colors and how far the sun or the moon is on its way.
+// "SHOT" sends the mascot picture back: "SHOT <bytes> <ms to draw a frame>\n" + 4-bit pixels.
 // "SND ask 180" and "SND done 180" play a tune at that volume (0 to 255).
 // Sends "BTN A", "BTN B" or "BTN C" on a press, "BTN M" when B is held.
 // Replies "OK" or "ERR <why>". With no message for 30 s it says so, so an old
 // green screen can never pass for a live one.
 #include <M5Unified.h>
 #include <esp_rom_crc.h>
-#include "mascot.h"
+#include "scene.h"
 
-static const size_t MAX_PNG = 60000;
+static const size_t MAX_PNG = 60000, RX_BUFFER = 16384;
 static const uint32_t STALE_MS = 30000;
 static uint32_t lastMsg;
 static bool stale;
 static Mood mood = OFF, local = OFF;  // local: a short reaction to a touch or a shake
-static uint32_t moodAt, localUntil, frameAt;
+static uint32_t moodAt, localUntil, frameAt, drawMs;
+static size_t pngLen;          // a picture that is still on its way
+static uint32_t pngCrc, pngAt;
+static int pngY;
 
 static void notice(const char* a, const char* b) {
   mood = OFF;
@@ -74,12 +78,12 @@ void setup() {
   auto cfg = M5.config();
   cfg.serial_baudrate = 0;
   M5.begin(cfg);
-  Serial.setRxBufferSize(16384);
+  Serial.setRxBufferSize(RX_BUFFER);
   Serial.begin(230400);
   Serial.setTimeout(2000);
   stage.setColorDepth(4);
   if (!stage.createSprite(320, STAGE_H)) Serial.println("ERR stage");
-  for (int i = 0; i < 16; i++) stage.setPaletteColor(i, PALETTE[i]);
+  for (int i = 0; i < 16; i++) stage.setPaletteColor(i, PALETTE[0][i]);
   M5.Display.setTextSize(2);
   M5.Display.setBrightness(90);
   notice("FRIDAY", "Waiting for the Mac");
@@ -90,7 +94,6 @@ void setup() {
 static void react(Mood m, uint32_t ms) { local = m; moodAt = millis(); localUntil = moodAt + ms; }
 
 static void image(size_t len, uint32_t crc, int y) {
-  if (len == 0 || len > MAX_PNG) { Serial.println("ERR size"); return; }
   uint8_t* buf = (uint8_t*)malloc(len);
   if (!buf) { Serial.println("ERR memory"); return; }
   if (Serial.readBytes(buf, len) != len) Serial.println("ERR short");
@@ -107,19 +110,29 @@ void loop() {
   if (M5.BtnB.wasHold()) Serial.println("BTN M");
   if (tune && !M5.Speaker.isPlaying()) stopTune();
   if (M5.BtnC.wasPressed()) Serial.println("BTN C");
-  if (Serial.available()) {
+  // The mascot keeps moving until the whole picture is in the buffer.
+  if (pngLen) {
+    if (Serial.available() >= (int)min(pngLen, RX_BUFFER - 256) || millis() - pngAt > 2000) { image(pngLen, pngCrc, pngY); pngLen = 0; }
+  } else if (Serial.available()) {
     String line = Serial.readStringUntil('\n');
     unsigned len = 0, crc = 0, vol = 0, y = 0;
-    if (sscanf(line.c_str(), "IMG %u %x %u", &len, &crc, &y) == 3) image(len, crc, y);
+    if (sscanf(line.c_str(), "IMG %u %x %u", &len, &crc, &y) == 3) {
+      if (len == 0 || len > MAX_PNG) Serial.println("ERR size");
+      else { pngLen = len; pngCrc = crc; pngY = y; pngAt = millis(); }
+    }
+    else if (sscanf(line.c_str(), "SKY %u %u", &len, &y) == 2) {
+      night = len; dayPart = min(y, 100u) / 100.0f;
+      Serial.println("OK");
+    }
     else if (line.startsWith("MOOD ")) {
       Mood m = OFF;
       for (int i = 0; i < 8; i++) if (line.substring(5) == MOODS[i]) m = (Mood)i;
       if (m != mood) moodAt = millis();
       mood = stale ? OFF : m;
-      Serial.println(stale ? "ERR stale" : "OK");
+      Serial.println(stale && m != OFF ? "ERR stale" : "OK");  // "off" comes before the list, so it is always fine
     }
     else if (line == "SHOT") {
-      Serial.printf("SHOT %u\n", (unsigned)stage.bufferLength());
+      Serial.printf("SHOT %u %u\n", (unsigned)stage.bufferLength(), (unsigned)drawMs);
       Serial.write((uint8_t*)stage.getBuffer(), stage.bufferLength());
     }
     else if (sscanf(line.c_str(), "SND ask %u", &vol) == 1) Serial.println(play(TUNE_ASK, 4, min(vol, 255u)) ? "OK" : "ERR sound");
@@ -134,12 +147,13 @@ void loop() {
     stale = true;
     notice("No data from the Mac", "The last status is old");
   }
-  if (mood != OFF && millis() - frameAt > 45) {
+  if (mood != OFF && millis() - frameAt > 32) {
     frameAt = millis();
     float ax, ay, az;
     if (M5.Imu.getAccel(&ax, &ay, &az) && ax * ax + ay * ay + az * az > 4.0f) react(DIZZY, 3000);  // shaken
     if (local != OFF && millis() > localUntil) local = OFF;
     drawMascot(local != OFF ? local : mood, moodAt);
+    drawMs = millis() - frameAt;
   }
   delay(2);
 }

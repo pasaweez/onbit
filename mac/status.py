@@ -8,7 +8,7 @@
   uv run status.py --png a.png   draw the thread list to a file, no board needed
   uv run status.py --test        self-check of the thread rules
 """
-import glob, io, json, pathlib, re, sqlite3, sys, time, urllib.error, urllib.request, zlib
+import glob, io, json, pathlib, re, sqlite3, sys, tempfile, time, urllib.error, urllib.request, zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -91,13 +91,13 @@ def speech(m, items, srv, who):
     run = [short(i[1]) for i in items if i[0] == "running"]
     wait = [short(i[1]) for i in items if i[0] != "running"]
     return {
-        "fail": (srv[1], "ฉันเห็นแล้ว บอสควรเห็นด้วย"),
-        "ask": (short(who), "รอคำตอบจากบอส"),
-        "done": (short(who), "เสร็จแล้ว บอส"),
-        "work": (f"กำลังทำ {len(run)} งาน", ", ".join(run)),
-        "wait": (f"รอบอส {len(wait)} งาน", ", ".join(wait)),
-        "sleep": ("เงียบดี ขอพักจอ", f"ยังมี {len(wait)} งานรอบอส ไม่รีบ"),
-        "idle": ("ว่างทุกงาน", "เงียบจนน่าสงสัย"),
+        "fail": (srv[1], "Checked in the last minute"),
+        "ask": (short(who), "Needs your answer"),
+        "done": (short(who), "Finished"),
+        "work": (f"Working on {len(run)}", ", ".join(run)),
+        "wait": ("Your turn", ", ".join(wait)),
+        "sleep": ("Napping", f"{len(wait)} can wait"),
+        "idle": ("All clear", "Nothing needs you"),
     }[m]
 
 
@@ -140,21 +140,56 @@ def server():
         res = dict(zip(SITES, ex.map(up, SITES.values())))
         down = [n for n, ok in res.items() if not ok]
         if len(down) == len(SITES) and not control.result():
-            return "grey", "Mac ไม่มีเน็ต"
+            return "grey", "Mac is offline"
     if not down:
-        return "green", "server ปกติ"
-    return "red", "server ล่ม" if len(down) == len(SITES) else f"ล่ม: {', '.join(down)}"
+        return "green", "Sites up"
+    return "red", "All sites are down" if len(down) == len(SITES) else f"Down: {', '.join(down)}"
 
 
-COLORS = {"bg": "F6F3EA", "text": "0B1220", "dim": "6A6F76", "line": "C9C3B2", "green": "30A46C", "white": "FFFFFF",
-          "red": "D13438", "amber": "B86200", "blue": "1F6FBF", "grey": "A9AEB4"}
-KIND = {"ask": ("red", "รอคำตอบ"), "failed": ("red", "พัง"), "new": ("amber", "ยังไม่อ่าน"),
-        "seen": ("grey", "อ่านแล้ว"), "running": ("blue", "กำลังทำ")}
+# Day, then night. "sky" and "ground" are C_SKY and C_GROUND in scene.h: a difference shows as a line on the screen.
+COLORS = ({"sky": "CFE9F3", "ground": "5FA777", "text": "0B1220", "dim": "45606E", "soft": "12301F", "line": "A3C6D4",
+           "red": "B3202B", "amber": "8A4B00", "blue": "1B5C9E", "green": "17683F", "grey": "7F97A3"},
+          {"sky": "232A5C", "ground": "1E3A3A", "text": "F2F0E6", "dim": "A9B3DB", "soft": "B4CEC0", "line": "3D4785",
+           "red": "FF8A8A", "amber": "FFC46B", "blue": "8CC8FF", "green": "7FE0A8", "grey": "7C86B8"})
+KIND = {"ask": ("red", "Needs your answer"), "failed": ("red", "Failed"), "new": ("amber", "Not read yet"),
+        "seen": ("grey", "Read"), "running": ("blue", "Working")}
+DAY = 6, 18  # hours. It is light between them.
+USAGE = pathlib.Path.home() / ".t3/userdata/usage-summary-cache-v1.json"
+
+
+def sky(now):
+    """(night, part): is it night, and how much of this day or night is over, 0 to 100."""
+    h, (rise, dusk) = now.hour + now.minute / 60, DAY
+    if rise <= h < dusk:
+        return False, int((h - rise) / (dusk - rise) * 100)
+    return True, int((h - dusk) % 24 / (24 - dusk + rise) * 100)
+
+
+def amount(n):
+    return next((f"{n / d:.{0 if n >= 100 * d else 1}f}{s}" for d, s in ((1e9, "B"), (1e6, "M"), (1e3, "K")) if n >= d), str(n))
+
+
+def usage(now, path=USAGE):
+    """(tokens, note) for today, from the file T3 Code keeps for its usage page, or None.
+    The dollars are T3's estimate at API prices, not a bill. T3 decides when to refresh the file."""
+    try:
+        s = max((e["summary"] for e in json.loads(path.read_text())["entries"]), key=lambda s: s["readAt"])
+        today = [b for b in s["buckets"] if b["day"] == f"{now:%Y-%m-%d}"]
+        tokens = sum(b["totals"][k] for b in today for k in
+                     ("uncachedInputTokens", "cachedInputTokens", "cacheCreationTokens", "outputTokens"))
+        read = when(s["readAt"]).astimezone()
+        cost = sum(b["costUsd"] or 0 for b in today)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    if not tokens:
+        return None
+    old = (now.astimezone() - read).total_seconds() > 1800
+    return f"{amount(tokens)} tokens", f"at {read:%H:%M}" if old else f"${cost:,.0f} at API rates"
 
 
 def ago(s):
     m = int(s // 60)
-    return "เมื่อกี้" if m < 1 else f"{m} นาที" if m < 60 else f"{m // 60} ชม." if m < 1440 else f"{m // 1440} วัน"
+    return "just now" if m < 1 else f"{m} min" if m < 60 else f"{m // 60} hr" if m < 1440 else f"{m // 1440} d"
 
 
 def scroll(top, button, total):
@@ -165,16 +200,16 @@ def scroll(top, button, total):
 class Page:
     """A small picture drawn by macOS, because it sets Thai marks right."""
 
-    def __init__(self, h, w=320):
+    def __init__(self, h, night, bg="sky", w=320):
         import AppKit as A
-        self.A, self.h = A, h
+        self.A, self.h, self.colors = A, h, COLORS[night]
         self.rep = A.NSBitmapImageRep.alloc().initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(
             None, w, h, 8, 4, True, False, A.NSDeviceRGBColorSpace, 0, 0)
         self.ctx = A.NSGraphicsContext.graphicsContextWithBitmapImageRep_(self.rep)
-        self.box(0, 0, w, h, "bg")
+        self.box(0, 0, w, h, bg)
 
     def color(self, n):
-        r, g, b = bytes.fromhex(COLORS[n])
+        r, g, b = bytes.fromhex(self.colors[n])
         return self.A.NSColor.colorWithDeviceRed_green_blue_alpha_(r / 255, g / 255, b / 255, 1)
 
     def box(self, x, y, w, h, c, r=0):
@@ -188,7 +223,8 @@ class Page:
         st = A.NSMutableParagraphStyle.alloc().init()
         st.setLineBreakMode_(A.NSLineBreakByTruncatingTail)
         st.setAlignment_({"left": A.NSTextAlignmentLeft, "right": A.NSTextAlignmentRight, "center": A.NSTextAlignmentCenter}[align])
-        font = A.NSFont.systemFontOfSize_weight_(size, A.NSFontWeightSemibold if bold else A.NSFontWeightRegular)
+        # A narrow face gives big letters on a small screen. macOS adds a Thai font for a Thai title.
+        font = A.NSFont.fontWithName_size_("AvenirNextCondensed-" + ("Bold" if bold else "DemiBold"), size)
         A.NSString.stringWithString_(s).drawInRect_withAttributes_(((x, self.h - y - h), (w, h)), {
             A.NSFontAttributeName: font, A.NSForegroundColorAttributeName: self.color(c), A.NSParagraphStyleAttributeName: st})
 
@@ -200,54 +236,52 @@ class Page:
         return buf.getvalue()
 
 
+def clock():
+    return datetime.now().strftime("%H:%M")
+
+
 def header(p, items, srv, error=None):
     waiting = [i for i in items if i[0] != "running"]
     running = len(items) - len(waiting)
-    head = "อ่าน T3 ไม่ได้" if error else f"รอบอส {len(waiting)}" if waiting else "ไม่มีใครรอ"
-    p.text(head, 10, 5, 150, 28, 19, "red" if error or any(i[0] == "ask" for i in items) else "amber" if waiting else "green", True)
+    head = "Can't read T3 Code" if error else f"{len(waiting)} waiting" if waiting else "All clear"
+    p.text(head, 10, 3, 170, 32, 23, "red" if error or any(i[0] == "ask" for i in items) else "amber" if waiting else "green", True)
     if running and not error:
-        p.text(f"ทำ {running}", 112, 10, 50, 22, 14, "blue", True)
-    p.text(srv[1], 160, 9, 132, 22, 13, "text", align="right")
-    p.box(298, 13, 12, 12, srv[0], 6)
+        p.text(f"{running} working", 112, 9, 80, 24, 16, "blue", True)
+    p.text(clock(), 236, 3, 74, 32, 23, "text", True, "right")
+    p.text(srv[1], 176, 9, 72, 24, 14, "red" if srv[0] == "red" else "dim", align="right")
 
 
-def draw_list(items, srv, error=None, top=0, muted=False):
-    p = Page(240)
+def draw_list(items, srv, error=None, top=0, night=False):
+    p = Page(240, night)
     header(p, items, srv, error)
-    p.box(0, 37, 320, 1, "line")
     if error:
-        p.text(error, 10, 60, 300, 24, 14, "dim")
+        p.text(error, 10, 60, 300, 40, 16, "dim")
     for n, (kind, title, age, *_) in enumerate(items[top:top + ROWS]):
         y = 42 + n * 45
         c, label = KIND[kind]
-        # "Operation Iron Harvest: topic": the name is big, the topic is under it.
-        topic = title.partition(": ")[2] if title.startswith("Operation ") else ""
-        state = f"{label} · {ago(age)}"
-        p.box(8, y + 4, 4, 36, c, 2)
-        p.text(short(title), 20, y, 172 if topic else 292, 24, 17, "dim" if kind in ("seen", "running") else "text", True)
-        if topic:
-            p.text(state, 192, y + 5, 120, 18, 11.5, c if kind in ("ask", "failed", "new") else "dim", align="right")
-        p.text(topic or state, 20, y + 23, 292, 19, 12.5, "dim")
+        p.box(10, y + 4, 5, 35, c)
+        p.text(short(title), 24, y - 1, 288, 27, 20, "dim" if kind in ("seen", "running") else "text", True)
+        p.text(f"{label}, {ago(age)}", 24, y + 21, 288, 21, 14.5, c if kind in ("ask", "failed", "new") else "dim")
     if len(items) > ROWS:  # hints sit above the board's A and C buttons
         p.text("▲", 45, 222, 40, 17, 11, "text" if top else "line", align="center")
-        p.text(f"{top + 1}-{min(top + ROWS, len(items))} จาก {len(items)}", 100, 222, 120, 17, 11, "dim", align="center")
+        p.text(f"{top + 1} to {min(top + ROWS, len(items))} of {len(items)}", 100, 219, 120, 20, 14, "dim", align="center")
         p.text("▼", 235, 222, 40, 17, 11, "text" if top + ROWS < len(items) else "line", align="center")
-    p.text(datetime.now().strftime("%H:%M"), 270, 222, 42, 17, 11, "dim", align="right")
     return p.png()
 
 
-def draw_head(items, srv):
-    p = Page(38)
+def draw_head(items, srv, night=False):
+    p = Page(38, night)
     header(p, items, srv)
     return p.png()
 
 
-def draw_foot(line, small, muted):
-    p = Page(62)
-    p.box(8, 4, 304, 52, "white", 10)
-    p.text(line, 20, 8, 226, 25, 17, "text", True)
-    p.text(small, 20, 32, 280, 20, 13, "dim")
-    p.text("ปิดเสียง" if muted else datetime.now().strftime("%H:%M"), 246, 11, 56, 18, 12, "red" if muted else "dim", align="right")
+def draw_foot(line, small, muted, used=None, night=False):
+    p = Page(62, night, "ground")
+    p.text(line, 12, 1, 186 if used else 296, 32, 23, "text", True)
+    p.text("Sound off, hold B" if muted else small, 12, 31, 186 if used else 296, 24, 16, "soft")
+    if used:
+        p.text(used[0], 200, 6, 110, 26, 18, "text", True, "right")
+        p.text(used[1], 200, 32, 110, 22, 14.5, "soft", align="right")
     return p.png()
 
 
@@ -264,6 +298,9 @@ def read():
         return [], str(e)[:60]
 
 
+PRESSED = []  # buttons that arrive while the Mac waits for an answer
+
+
 def say(port, data):
     port.write(data)
     end = time.time() + 6
@@ -271,6 +308,8 @@ def say(port, data):
         line = port.readline().decode("ascii", "replace").strip()
         if line == "OK" or line.startswith("ERR"):
             return line
+        if line.startswith("BTN "):
+            PRESSED.append(line[4:])
     return "ERR no reply"
 
 
@@ -292,7 +331,7 @@ def connect():
 
 
 def run():
-    srv, checked, port = ("grey", "กำลังเช็ก"), 0, None
+    srv, checked, port = ("grey", "Checking"), 0, None
     pool, job = ThreadPoolExecutor(1), None
     view, top, button, touched, muted, prev = "home", 0, None, 0, False, None
     event, who, until = None, "", 0
@@ -326,23 +365,27 @@ def run():
                 event = None  # told long enough, or the owner answered
             if view != old:
                 shown.clear()
+            dark, part = sky(datetime.now())
+            want = {"sky": b"SKY %d %d\n" % (dark, part)}
             if error or view == "list":
-                want = {"mood": b"MOOD off\n", "list": image(0, draw_list(items, srv, error, top))}
+                want |= {"mood": b"MOOD off\n", "list": image(0, draw_list(items, srv, error, top, dark))}
             else:
                 m = mood(items, srv, event)
-                want = {"head": image(0, draw_head(items, srv)),
-                        "foot": image(178, draw_foot(*speech(m, items, srv, who), muted)), "mood": f"MOOD {m}\n".encode()}
+                foot = draw_foot(*speech(m, items, srv, who), muted, usage(datetime.now()), dark)
+                want |= {"head": image(0, draw_head(items, srv, dark)), "foot": image(178, foot), "mood": f"MOOD {m}\n".encode()}
             if "list" in shown and "list" not in want or "head" in shown and "head" not in want:
                 shown.clear()
             send = {k: v for k, v in want.items() if shown.get(k) != v} or {"ping": b"PING\n"}
             for k, v in send.items():
                 ans = say(port, v)
                 if k != "ping" or ans != "OK":
-                    print(f"{datetime.now():%H:%M:%S} {k} {v.decode().strip() if k == 'mood' else len(v)} {ans}", flush=True)
+                    print(f"{datetime.now():%H:%M:%S} {k} {v.decode().strip() if k in ('mood', 'sky') else len(v)} {ans}", flush=True)
                 if ans != "OK":
                     shown.clear()
                     break
                 shown[k] = v
+            if PRESSED:
+                button, touched = PRESSED.pop(0), time.time()
             end = time.time() + POLL
             while time.time() < end and not button:
                 line = port.readline().decode("ascii", "replace").strip()
@@ -401,6 +444,32 @@ def test():
         assert all(isinstance(x, str) for x in speech(m, args[0], args[1], "Operation Big Cat: x"))
     assert short("Operation Big Cat: x") == "Big Cat" and short("a: b") == "a: b"
     assert [scroll(0, "C", 6), scroll(2, "C", 6), scroll(2, "A", 6), scroll(4, "B", 9), scroll(0, "C", 3), scroll(5, None, 6)] == [2, 2, 0, 0, 0, 2]
+    at = lambda h, m=0: datetime(2026, 1, 1, h, m)
+    assert [sky(at(*t)) for t in [(6,), (12,), (17, 59), (18,), (0,), (5, 59)]] == [(False, 0), (False, 50), (False, 99), (True, 0), (True, 50), (True, 99)]
+    assert [amount(n) for n in (0, 999, 1500, 425908635, 2.5e9)] == ["0", "999", "1.5K", "426M", "2.5B"]
+    with tempfile.TemporaryDirectory() as d:
+        f = pathlib.Path(d) / "u.json"
+        now = datetime(2026, 1, 1, 12).astimezone()
+        def put(day, read):
+            t = dict.fromkeys(("uncachedInputTokens", "cachedInputTokens", "cacheCreationTokens", "outputTokens"), 1_000_000)
+            f.write_text(json.dumps({"entries": [{"summary": {"readAt": read.isoformat(), "buckets": [{"day": day, "totals": t, "costUsd": 12.4}]}}]}))
+        assert usage(now, f) is None
+        put("2026-01-01", now)
+        assert usage(now, f) == ("4.0M tokens", "$12 at API rates")
+        put("2026-01-01", now.replace(hour=9))
+        assert usage(now, f) == ("4.0M tokens", "at 09:00")  # old numbers say how old they are
+        put("2025-12-31", now)
+        assert usage(now, f) is None  # nothing for today is not zero
+    class Port:  # a button that comes before the answer is kept
+        lines = [b"BTN A\n", b"OK\n"]
+        write = lambda self, data: None
+        readline = lambda self: self.lines.pop(0)
+    assert say(Port(), b"") == "OK" and PRESSED == ["A"]
+    PRESSED.clear()
+    scene = pathlib.Path(__file__).parents[1] / "firmware/src/scene.h"
+    if scene.exists():  # the pictures and the stage must have the same sky and ground
+        pal = re.findall(r"0x([0-9A-F]{6})", scene.read_text())
+        assert [(c["sky"], c["ground"]) for c in COLORS] == [(pal[0], pal[2]), (pal[16], pal[18])]
     print("ok")
 
 
@@ -409,6 +478,6 @@ if __name__ == "__main__":
         test()
     elif "--png" in sys.argv:
         items, error = read()
-        pathlib.Path(sys.argv[sys.argv.index("--png") + 1]).write_bytes(draw_list(items, server(), error))
+        pathlib.Path(sys.argv[sys.argv.index("--png") + 1]).write_bytes(draw_list(items, server(), error, 0, sky(datetime.now())[0]))
     else:
         run()
