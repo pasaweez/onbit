@@ -284,6 +284,13 @@ FONTS = pathlib.Path(__file__).parent / "fonts"
 BIG, SMALL, OTHER = ("Tiny5-Regular", 32), ("Tiny5-Regular", 16), ("Thonburi", 21)  # a dot is 4x4 or 2x2 pixels, on the grid of the scene
 
 
+PART = {True: 88, False: 62}  # pixels of the quota bar for a big plan and for another
+
+
+def bar_width(plans):
+    return sum(PART[big] + 2 for _, big, _ in plans) + 2 if plans else 0
+
+
 class Page:
     """A small picture in a pixel font. macOS draws it, because it sets the marks of a Thai title right."""
     fonts = None
@@ -324,20 +331,19 @@ class Page:
                     self.box(x + 2 * i, base - 2 * (len(rows) - j), 2, 2, c if dot == "#" else dot)
         return 2 * len(rows[0])
 
-    def battery(self, x, y, plan, old=False):
-        """26 high, with the percent in it and its letter before it. A big plan is wider. Grey fill: the number is old."""
-        letter, big, left = plan
-        w = 90 if big else 36
-        if letter:
-            self.text(letter[0], x, y + 18, 20, SMALL, "text")
-            x += 12
-        self.box(x, y, w, 26, "k")
-        self.box(x + w, y + 8, 4, 10, "k")
-        if left > 0:
-            self.box(x + 2, y + 2, w - 4, 22, "w")
-            self.box(x + 2, y + 2, max(2, round(left * (w - 4) / 200) * 2), 22, "grey" if old else "r" if left <= 20 else "a" if left <= 50 else "P")
-        small = left > 99.4 and not big  # "100" is too wide for a small one
-        self.text(f"{left:.0f}", x + 2, y + (18 if small else 23), w - 2, SMALL if small else BIG, "k" if left > 0 else "grey" if old else "w", "center")
+    def bar(self, x, y, plans, old=False):
+        """One bar, 26 high, with a part for each plan: its letter and percent left. Grey fill: the numbers are old."""
+        self.box(x, y, bar_width(plans), 26, "k")
+        for letter, big, left in plans:
+            w, n = PART[big], f"{left:.0f}"
+            if left > 0:
+                self.box(x + 2, y + 2, w, 22, "w")
+                self.box(x + 2, y + 2, max(2, round(left * w / 200) * 2), 22, "grey" if old else "r" if left <= 20 else "a" if left <= 50 else "P")
+            c = "k" if left > 0 else "grey" if old else "w"
+            font = SMALL if self.width(letter + n, BIG) > w else BIG  # "V100" is too wide for a small part
+            self.text(letter, x + 4, y + 23, 40, BIG, c)  # apart from the number: "G8" looks like 68
+            self.text(n, x + 2, y + (23 if font == BIG else 18), w - 2, font, c, "right" if letter else "center")
+            x += w + 2
 
     def row(self, icons, x, base, end):
         """One icon for each thing. What does not fit becomes "+3"."""
@@ -414,20 +420,15 @@ def draw_foot(news, busy, subs, hours, used, night=False, plans=(), old=False):
     plans: from plan_order(). old: that number is not fresh."""
     p = Page(62, night, "ground")
     plans = plans[:3]
-    wide = [(12 if letter else 0) + (90 if big else 36) + 8 for letter, big, _ in plans]
-    end = 312 - sum(wide)
-
-    def batteries(x, y):
-        for n, pc in enumerate(plans):
-            p.battery(x + sum(wide[:n]), y, pc, old)
-    if news:  # the news needs the full line, so the batteries take the line of the numbers
+    end = 312 - bar_width(plans)
+    if news:  # the news needs the full line, so the bar takes the line of the numbers
         p.icon(news[0], 12, 26, "w")
         p.text(news[1], 40, 26, 268, BIG, "text")
         if plans:
-            batteries(12, 34)
+            p.bar(12, 34, plans, old)
             return p.png()
     else:
-        batteries(end, 3)
+        p.bar(end, 3, plans, old)
         if 24 * busy + 18 * subs <= end - 16:
             p.row([("session", "text")] * busy + [("subagent", "text")] * subs, 12, 26, end)
         else:  # too many to draw one by one
