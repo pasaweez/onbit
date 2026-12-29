@@ -327,7 +327,7 @@ class Page:
     def battery(self, x, y, plan, old=False):
         """26 high, with the percent in it and its letter before it. A big plan is wider. Grey fill: the number is old."""
         letter, big, left = plan
-        w = 62 if big else 50
+        w = 90 if big else 36
         if letter:
             self.text(letter[0], x, y + 18, 20, SMALL, "text")
             x += 12
@@ -336,7 +336,8 @@ class Page:
         if left > 0:
             self.box(x + 2, y + 2, w - 4, 22, "w")
             self.box(x + 2, y + 2, max(2, round(left * (w - 4) / 200) * 2), 22, "grey" if old else "r" if left <= 20 else "a" if left <= 50 else "P")
-        self.text(f"{left:.0f}", x + 2, y + 23, w - 2, BIG, "k" if left > 0 else "grey" if old else "w", "center")
+        small = left > 99.4 and not big  # "100" is too wide for a small one
+        self.text(f"{left:.0f}", x + 2, y + (18 if small else 23), w - 2, SMALL if small else BIG, "k" if left > 0 else "grey" if old else "w", "center")
 
     def row(self, icons, x, base, end):
         """One icon for each thing. What does not fit becomes "+3"."""
@@ -413,7 +414,7 @@ def draw_foot(news, busy, subs, hours, used, night=False, plans=(), old=False):
     plans: from plan_order(). old: that number is not fresh."""
     p = Page(62, night, "ground")
     plans = plans[:3]
-    wide = [(12 if letter else 0) + (62 if big else 50) + 8 for letter, big, _ in plans]
+    wide = [(12 if letter else 0) + (90 if big else 36) + 8 for letter, big, _ in plans]
     end = 312 - sum(wide)
 
     def batteries(x, y):
