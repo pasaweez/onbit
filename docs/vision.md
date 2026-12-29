@@ -4,6 +4,10 @@ Status: the owner's direction for the future, 2026-12-29. Nothing here is planne
 
 **OnBit leaves the desk.** It is a small thing that hangs on you. It shakes when an agent needs you, and you answer with a tap or your voice. You can leave the phone on the table.
 
+## The problem today
+
+The owner carries the laptop from room to room, only to keep the agents going. He wants to read a book in another room and still answer. So a warning is not enough. **OnBit must send the answer.**
+
 ## Why not the phone?
 
 A phone does everything, so each look at it can turn into ten minutes. OnBit does one thing: you and your agents. The owner expects more devices like this. Meta showed one in September 2026, the [Muse Charm](https://techcrunch.com/2026/09/23/meta-made-a-tamagotchi-like-wearable-for-its-muse-ai-agent/). That is a sign, not proof that people want one.
@@ -12,7 +16,7 @@ A phone does everything, so each look at it can turn into ten minutes. OnBit doe
 
 1. You walk away from the desk. An agent asks: "Merge it now?"
 2. OnBit shakes. Your mascot holds up the question.
-3. You tap an answer, or hold a button and say one.
+3. You hold a button and say the answer. For a plain yes, you tap.
 4. OnBit shows what it understood. You confirm, and the agent goes on.
 
 ## Steps to get there
@@ -22,14 +26,32 @@ Each step is useful alone. Stop where people stop using it.
 | Step | What is new | What must be true first |
 |---|---|---|
 | 1. Desk | Shows the agents, over USB | This is version 1 |
-| 2. Answer | Tap a choice that the agent offers | A safe way to send an answer to T3 Code and Claude Code |
+| 2. Answer | Hold, speak, check, send. Tap for yes | Speech to text on the Mac that works in the user's language, also Thai |
 | 3. Around the house | Battery, Wi-Fi, and shaking | Encryption and pairing |
-| 4. Voice | Hold, speak, check, send | Speech to text that works in the user's language, also Thai |
-| 5. Anywhere | Works through a phone hotspot | A safe way back to the Mac, and a Mac that is awake |
+| 4. Anywhere | Works through a phone hotspot | A safe way back to the Mac, and a Mac that is awake |
+
+### Why voice comes before buttons
+
+We counted how the owner answered when a reply in T3 Code ended with a question: 806 answers on 9 days in December 2026.
+
+| Answers | Share |
+|---|---|
+| 60 characters or fewer | 65% |
+| A short yes, 30 characters or fewer | 5% |
+| With a link, a path, or code | 1% |
+
+Half of the answers came more than 1.3 minutes after the question. In 87 cases the agent waited for more than 10 minutes.
+
+So most answers are one spoken sentence, and yes and no buttons cover few of them. This is one person, and a simple rule finds the questions, so some counts are wrong. Agents almost never sent a list of choices: 5 times in the whole database.
+
+### Can we send an answer?
+
+- **T3 Code: likely.** Its own apps send messages and answers with an access token. We read the source and did not try it.
+- **Plain Claude Code: not known.** A hook can answer a permission prompt. We found no tested way to type into a session.
 
 ## The board
 
-The M5Stack Gray cannot do this. It has no microphone and no shaking. The **M5Stack Core2** has what steps 1 to 4 need:
+The M5Stack Gray cannot do this. It has no microphone and no shaking. The **M5Stack Core2** has the parts that all steps need:
 
 | | [Core2 v1.1](https://docs.m5stack.com/en/core/Core2%20v1.1) | [StickS3](https://docs.m5stack.com/en/core/StickS3) |
 |---|---|---|
@@ -48,7 +70,7 @@ The owner can design a circuit board and print a case. That can make OnBit small
 
 ## Rules for a thing that can give orders
 
-- **It can be lost.** The Mac can remove it at once. It keeps no keys of other services.
+- **It can be lost.** The Mac can remove it at once. It keeps no keys of other services. The T3 Code token stays on the Mac, because a token that can send messages can also run commands there.
 - **It shows before it sends.** A voice order is read back as text, and you confirm it.
 - **A tap in a pocket must do nothing.** An answer needs the screen to be awake and two actions.
 - **Some orders stay on the Mac.** Deleting data, publishing, and paying are not for a small screen.
@@ -60,7 +82,7 @@ Only two choices, and both are free:
 1. Keep the messages to the board apart from the USB cable, so Wi-Fi can carry the same messages later.
 2. Give each question from an agent an id and its choices, not only a picture of the text.
 
-Do not build voice, Wi-Fi, or answers yet.
+Do not build voice, Wi-Fi, or answers before version 1 is out.
 
 ## Who is near
 
@@ -74,5 +96,6 @@ They are remotes. OnBit is a companion with a face that you made. That is our be
 
 ## Not known yet
 
-- Can another program answer a question in T3 Code? It has access tokens with scopes, but we found no public guide for answers.
-- Do people carry a second device after the first week? The cheapest test: the owner carries a Core2 for a week after step 3.
+- How good is speech to text for Thai with English technical words?
+- Can a person understand the question on a 2 inch screen? Step 2 must show a short form of it.
+- Do people carry a second device after the first week? The cheapest test: the owner carries a Core2 for a week after step 3. Before that, use the T3 Code phone app in another room, and see if the answers are good enough without the laptop.
