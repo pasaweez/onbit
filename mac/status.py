@@ -316,14 +316,14 @@ class Page:
                     self.box(x + 2 * i, base - 2 * (len(rows) - j), 2, 2, c if dot == "#" else dot)
         return 2 * len(rows[0])
 
-    def battery(self, x, base, left, old=False):
-        """12 wide, 20 high. It has 7 steps, and the last one goes only at zero."""
-        edge = "soft" if old else "w"
-        self.box(x + 4, base - 20, 4, 2, edge)
-        self.box(x, base - 18, 12, 18, edge)
-        self.box(x + 2, base - 16, 8, 14, "k")
-        n = -int(-left * 7 // 100)
-        self.box(x + 2, base - 2 - 2 * n, 8, 2 * n, "r" if left <= 20 else "a" if left <= 50 else "P")
+    def battery(self, x, y, left, old=False):
+        """54 wide, 26 high, with the percent in it. Grey fill: the number is old."""
+        self.box(x, y, 50, 26, "k")
+        self.box(x + 50, y + 8, 4, 10, "k")
+        if left > 0:
+            self.box(x + 2, y + 2, 46, 22, "w")
+            self.box(x + 2, y + 2, max(2, round(left * 23 / 100) * 2), 22, "grey" if old else "r" if left <= 20 else "a" if left <= 50 else "P")
+        self.text(f"{left:.0f}", x + 2, y + 23, 48, BIG, "k" if left > 0 else "grey" if old else "w", "center")
 
     def row(self, icons, x, base, end):
         """One icon for each thing. What does not fit becomes "+3"."""
@@ -399,15 +399,29 @@ def draw_foot(news, busy, subs, hours, used, night=False, plans=(), old=False):
     """news: what speech() says, or None. busy and subs: how many sessions and subagents work now.
     plans: percent left for each account. old: that number is not fresh."""
     p = Page(62, night, "ground")
-    plans = plans[:4]
-    end = 308 - 16 * len(plans)
-    for n, pc in enumerate(plans):
-        p.battery(end + 4 + 16 * n, 26, pc, old)
-    if news:
+    plans = plans[:3]
+    end = 312 - 58 * len(plans)
+
+    def batteries(x, y):
+        for n, pc in enumerate(plans):
+            p.battery(x + 58 * n, y, pc, old)
+    if news:  # the news needs the full line, so the batteries take the line of the numbers
         p.icon(news[0], 12, 26, "w")
-        p.text(news[1], 40, 26, end - 40, BIG, "text")
+        p.text(news[1], 40, 26, 268, BIG, "text")
+        if plans:
+            batteries(12, 34)
+            return p.png()
     else:
-        p.row([("session", "text")] * busy + [("subagent", "text")] * subs, 12, 26, end)
+        batteries(end, 3)
+        if 24 * busy + 18 * subs <= end - 16:
+            p.row([("session", "text")] * busy + [("subagent", "text")] * subs, 12, 26, end)
+        else:  # too many to draw one by one
+            x = 12
+            for name, n in (("session", busy), ("subagent", subs)):
+                if n:
+                    x += p.icon(name, x, 26) + 4
+                    p.text(str(n), x, 26, 40, BIG, "text")
+                    x = int((x + p.width(str(n), BIG) + 8) // 2 * 2)
     stats = [("hours", f"{hours:.1f}", "text")]
     if used:  # an old number is pale
         stats += [("tokens", used[0], "soft" if used[2] else "text"), ("cost", used[1], "soft" if used[2] else "text")]
