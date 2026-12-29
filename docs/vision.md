@@ -1,6 +1,6 @@
 # Vision
 
-Status: the owner's direction for the future, 2026-12-29. Nothing here is planned for version 1.
+This is where OnBit goes in the long run, written on 2026-12-29. It is a direction, not a promise, and it has no dates. Version 1 has only step 1. What works today is in the [README](../README.md#where-it-goes).
 
 **OnBit leaves the desk.** It is a small thing that hangs on you. It shakes when an agent needs you, and you answer with a tap or your voice. You can leave the phone on the table.
 

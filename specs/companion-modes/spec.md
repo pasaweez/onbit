@@ -1,10 +1,10 @@
 # Companion modes
 
-Status: saved for later (owner, 2026-12-28). Nothing here is built.
+Status: saved for later (owner, 2026-12-28). Built since then: the [timer](../../docs/guide.md#timer), and the CPU and memory icons.
 
 ## What the owner asked for
 
-> นอกจากแจ้งเตือน agent แล้ว ผมอยากให้มี feature อื่นเช่นจับเวลาทำงานนั่งสมาธิ ดู load คอม บลาๆอื่นๆอาจจะมี mini game ด้วยทำเพื่อไว้ว่าจะมีแบต ใช้แบบไร้สายเดินถือไปที่อื่นห้องอื่นๆ
+More than agent news: a timer for work and for meditation, the load of the computer, maybe a mini game, and later a battery, to carry it to other rooms.
 
 The reference is the Divoom FlowToo.
 

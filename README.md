@@ -112,7 +112,7 @@ Where this goes: [the vision](docs/vision.md). Ideas for later are in [specs/com
 
 ## Where it goes
 
-We build OnBit in public, so the specs and the experiments are in this repo.
+We build OnBit in public. The [long-term vision](docs/vision.md), the specs, and the experiments are in this repo, also the ideas that may fail.
 
 | Step | Status |
 |---|---|
