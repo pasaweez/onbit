@@ -1,4 +1,4 @@
-# Wanderbit guide
+# OnBit guide
 
 The [README](../README.md) shows how to start. This page explains what you see on the screen and how to change it.
 
@@ -111,7 +111,7 @@ You can pick the hat and the color yourself. Hold A on the robot screen. The rob
 
 - A goes through the hats. The first choice is Auto: the hat and the color follow the day and the feasts.
 - B goes through 10 colors. On Auto, B keeps the hat of today and changes its color.
-- A saved outfit stays until you change it, also on a feast day and after a restart. It is in `~/.config/wanderbit/outfit`.
+- A saved outfit stays until you change it, also on a feast day and after a restart. It is in `~/.config/onbit/outfit`.
 - With no button for 30 seconds, the room closes and nothing is saved.
 
 ![Eight outfits in the dressing room, by day and by night](dressing.png)
@@ -141,10 +141,10 @@ Change these at the top of `mac/status.py`, or search for the name. Then run `ma
 
 The bar at the bottom of the screen needs a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) hub. Without one, there is no bar. It has one part for each Claude account on the hub. It counts the 5-hour or the weekly limit, whichever has less.
 
-1. Write the address of the hub in `~/.config/wanderbit/hub-url`.
+1. Write the address of the hub in `~/.config/onbit/hub-url`.
 2. Write `CLIPROXY_MGMT_KEY=...` in `~/.config/home-server/cliproxy.env`.
 3. Set that file to mode `600`. **This is an admin key.** The script sends it only to the hub, every 5 minutes, and never to the log or the board.
-4. To set the order, write one line for each account in `~/.config/wanderbit/accounts`. Write the email, and `big` for a large plan, such as `me@example.com big`. A large plan has a longer part, because 50% of a large plan is more than 80% of a small one.
+4. To set the order, write one line for each account in `~/.config/onbit/accounts`. Write the email, and `big` for a large plan, such as `me@example.com big`. A large plan has a longer part, because 50% of a large plan is more than 80% of a small one.
 
 If the hub refuses the key, the script does not ask again until you restart it.
 
@@ -161,7 +161,7 @@ The text is a pixel font with finer dots, so it is easy to read. macOS draws the
 
 Every mood in `firmware/src/scene.h` sets a target pose, and the drawn pose follows it. The height is a spring. That is why the robot squashes, stretches, and folds its laptop before it celebrates.
 
-`tools/shots.py` checks every mood on the real board. Stop the Mac side first with `launchctl remove wanderbit`.
+`tools/shots.py` checks every mood on the real board. Stop the Mac side first with `launchctl remove onbit`.
 
 ## Save the old content of the board
 

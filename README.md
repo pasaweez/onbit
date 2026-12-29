@@ -1,9 +1,9 @@
-# Wanderbit
+# OnBit
 
 A small robot for your desk that shows what your coding agents are doing. It lives on an M5Stack Gray and plays a sound when an agent needs you.
 
 <p align="center">
-  <img src="docs/wanderbit.gif" width="480" alt="The robot types on a laptop, jumps because a job is done, waters a plant, follows a firefly, asks a question, and falls asleep">
+  <img src="docs/onbit.gif" width="480" alt="The robot types on a laptop, jumps because a job is done, waters a plant, follows a firefly, asks a question, and falls asleep">
 </p>
 
 The pictures come from the code that draws the screen, not from a camera. The threads and numbers in them are examples.
@@ -31,7 +31,7 @@ The [guide](docs/guide.md) explains every icon, pose, and hat.
 |---|---|---|
 | Board | M5Stack Gray | We built and tried the firmware only for this board. |
 | Cable | USB, for data | It gives power to the board and carries the status. |
-| Computer | A Mac with [T3 Code](https://github.com/pingdotgg/t3code) | Wanderbit reads the threads from T3 Code on the same Mac. |
+| Computer | A Mac with [T3 Code](https://github.com/pingdotgg/t3code) | OnBit reads the threads from T3 Code on the same Mac. |
 | Tool | [uv](https://docs.astral.sh/uv/) | It gets Python and the packages for you. |
 
 ## Put it on the device
@@ -47,14 +47,14 @@ The [guide](docs/guide.md) explains every icon, pose, and hat.
    mac/start.sh
    ```
 
-The first build takes a minute or two. The board then says "Waiting for the Mac", and the robot comes up after `start.sh`. If it does not, look in `~/Library/Logs/wanderbit.log`. The line `connected /dev/cu.usbserial-...` means that the Mac found the board.
+The first build takes a minute or two. The board then says "Waiting for the Mac", and the robot comes up after `start.sh`. If it does not, look in `~/Library/Logs/onbit.log`. The line `connected /dev/cu.usbserial-...` means that the Mac found the board.
 
-`start.sh` runs until you log out. To stop it, use `launchctl remove wanderbit`.
+`start.sh` runs until you log out. To stop it, use `launchctl remove onbit`.
 
 Or give the work to your agent:
 
 ```text
-Set up Wanderbit from this repo on my M5Stack Gray. Follow "Put it on the device" in README.md.
+Set up OnBit from this repo on my M5Stack Gray. Follow "Put it on the device" in README.md.
 Ask me which websites to watch. Stop and ask me before you flash, because it replaces what is on the board.
 ```
 
