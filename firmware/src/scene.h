@@ -154,14 +154,19 @@ static void bot(float cx, float base, const Pose& p, const Hat& hat) {
   auto rows = [&](float y) { return sits ? 12 - y : y >= 12 ? (14 - y) * (y > 14 ? 1 : p.legs) : 12 - y + 2 * p.legs; };
   auto Y = [&](float y) { return 2 * (int)lroundf((base - rows(y) * PX * sy) / 2); };
   auto X = [&](float x, float y) { return 2 * (int)lroundf(cx / 2) + 2 * (int)lroundf((x - 8) * PX * sx / 2) + 2 * (int)lroundf(p.lean * (14 - y) / 2); };
-  auto body = [&](int y, int x) { return y >= 0 && y < 16 && x >= 0 && x < 16 && g[y][x] != '.'; };
+  // The outline is one dot. The sides of the frame and the arms take the width that a wider outline would use.
+  const int grow = max(0, 2 * (int)lroundf(PX * sx / 2) - 2);
+  auto edge = [&](int x, float y) { return X(x, y) + (x <= 2 ? -grow : x >= 14 ? grow : 0); };
+  // All the dark edges first, so that no edge covers a fill.
+  for (int fill = 0; fill < 2; fill++)
   for (int y = 0; y < 16; y++)
     for (int x = 0; x < 16; x++) {
-      const bool in = g[y][x] != '.';
-      if (!in && !body(y - 1, x) && !body(y + 1, x) && !body(y, x - 1) && !body(y, x + 1)) continue;
-      const int x0 = X(x, y), y0 = Y(y);
-      const int w = X(x + 1, y) - x0, h = Y(y + 1) - y0;
-      px.fillRect(x0, y0, w, h, in ? ink(g[y][x]) : (uint8_t)C_INK);
+      if (g[y][x] == '.') continue;
+      const int x0 = edge(x, y), y0 = Y(y);
+      const int w = edge(x + 1, y) - x0, h = Y(y + 1) - y0;
+      if (w <= 0 || h <= 0) continue;  // a squashed row
+      if (!fill) { px.fillRect(x0 - 2, y0, w + 4, h, C_INK); px.fillRect(x0, y0 - 2, w, h + 4, C_INK); continue; }
+      px.fillRect(x0, y0, w, h, ink(g[y][x]));
       // Light comes from the top left.
       if (g[y][x] == 'P' && y == 4) px.fillRect(x0, y0, w, 2, C_WHITE);
       if (g[y][x] == 'P' && x == 2) px.fillRect(x0, y0, 2, h, C_WHITE);
@@ -505,9 +510,9 @@ static void jobTools(Job job, float t, int cx, int G, int hand, int dir) {
       break;
     }
     case LEAD: {  // a megaphone for the helpers
-      box(40, hand - 2, 8, 12, C_INK);
-      for (int i = 0; i < 6; i++) { box(46 + i * 4, hand - 4 - i * 2, 4, 16 + i * 4, C_INK); box(46 + i * 4, hand - 2 - i * 2, 4, 12 + i * 4, i > 4 ? C_WHITE : C_AMBER); }
-      if (part(t, .5f, 0) < .5f) for (int k = -1; k < 2; k++) for (int i = 0; i < 3; i++) box(76 + i * 4, hand + 2 + k * 14 + k * i * 3, 4, 4, C_RED);
+      box(44, hand - 2, 8, 12, C_INK);
+      for (int i = 0; i < 6; i++) { box(50 + i * 4, hand - 4 - i * 2, 4, 16 + i * 4, C_INK); box(50 + i * 4, hand - 2 - i * 2, 4, 12 + i * 4, i > 4 ? C_WHITE : C_AMBER); }
+      if (part(t, .5f, 0) < .5f) for (int k = -1; k < 2; k++) for (int i = 0; i < 3; i++) box(80 + i * 4, hand + 2 + k * 14 + k * i * 3, 4, 4, C_RED);
       break;
     }
     default: break;
