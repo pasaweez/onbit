@@ -103,7 +103,7 @@ uv run --with pyserial --with pillow --with psutil --with pyobjc-framework-Cocoa
 
 You see the new pictures in `docs/`. To test the rules of the Mac side, run `uv run mac/status.py --test`. It prints `ok`.
 
-Ideas for later are in [specs/companion-modes/spec.md](specs/companion-modes/spec.md).
+Where this goes: [the vision](docs/vision.md). Ideas for later are in [specs/companion-modes/spec.md](specs/companion-modes/spec.md).
 
 ## Credits
 

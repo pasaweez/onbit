@@ -1,0 +1,74 @@
+# Vision
+
+Status: the owner's direction for the future, 2026-12-29. Nothing here is planned for version 1.
+
+**OnBit leaves the desk.** It is a small thing that hangs on you. It shakes when an agent needs you, and you answer with a tap or your voice. You can leave the phone on the table.
+
+## Why not the phone?
+
+A phone does everything, so each look at it can turn into ten minutes. OnBit does one thing: you and your agents. The owner expects more devices like this. Meta showed one in September 2026, the [Muse Charm](https://techcrunch.com/2026/09/23/meta-made-a-tamagotchi-like-wearable-for-its-muse-ai-agent/). That is a sign, not proof that people want one.
+
+## A moment with it
+
+1. You walk away from the desk. An agent asks: "Merge it now?"
+2. OnBit shakes. Your mascot holds up the question.
+3. You tap an answer, or hold a button and say one.
+4. OnBit shows what it understood. You confirm, and the agent goes on.
+
+## Steps to get there
+
+Each step is useful alone. Stop where people stop using it.
+
+| Step | What is new | What must be true first |
+|---|---|---|
+| 1. Desk | Shows the agents, over USB | This is version 1 |
+| 2. Answer | Tap a choice that the agent offers | A safe way to send an answer to T3 Code and Claude Code |
+| 3. Around the house | Battery, Wi-Fi, and shaking | Encryption and pairing |
+| 4. Voice | Hold, speak, check, send | Speech to text that works in the user's language, also Thai |
+| 5. Anywhere | Works through a phone hotspot | A safe way back to the Mac, and a Mac that is awake |
+
+## The board
+
+The M5Stack Gray cannot do this. It has no microphone and no shaking. The **M5Stack Core2** has what steps 1 to 4 need:
+
+| | [Core2 v1.1](https://docs.m5stack.com/en/core/Core2%20v1.1) | [StickS3](https://docs.m5stack.com/en/core/StickS3) |
+|---|---|---|
+| Screen | 320x240, the same as the Gray | 135x240, needs a new layout |
+| Microphone and speaker | Yes | Yes |
+| Shaking | Yes | Not in the specs |
+| Touch | Yes | No |
+| Battery | 500 mAh | 250 mAh |
+| Weight | 45 g | 20 g |
+
+So the second board of version 1 should be the Core2, not the Basic. The Basic is a dead end for this vision. Nobody has tried OnBit on a Core2 yet. Battery time is not measured. At 54 x 54 x 16.5 mm, it is more a thing for a bag than for a key ring.
+
+## Rules for a thing that can give orders
+
+- **It can be lost.** The Mac can remove it at once. It keeps no keys of other services.
+- **It shows before it sends.** A voice order is read back as text, and you confirm it.
+- **A tap in a pocket must do nothing.** An answer needs the screen to be awake and two actions.
+- **Some orders stay on the Mac.** Deleting data, publishing, and paying are not for a small screen.
+
+## What this changes today
+
+Only two choices, and both are free:
+
+1. Keep the messages to the board apart from the USB cable, so Wi-Fi can carry the same messages later.
+2. Give each question from an agent an id and its choices, not only a picture of the text.
+
+Do not build voice, Wi-Fi, or answers yet.
+
+## Who is near
+
+Seen in search results on 2026-12-29. We did not open these repos.
+
+- [claude-code-stick](https://github.com/palmdaemon/claude-code-stick): yes and no buttons, and voice, on a StickS3.
+- [claude-talkie](https://github.com/tyleree/claude-talkie): push to talk to Claude Code, with speech to text on the Mac.
+- [agent-pilot-m5sticks3](https://github.com/Autilos/agent-pilot-m5sticks3): a voice remote for coding agents.
+
+They are remotes. OnBit is a companion with a face that you made. That is our bet, and people have not tested it.
+
+## Not known yet
+
+- Can another program answer a question in T3 Code? It has access tokens with scopes, but we found no public guide for answers.
+- Do people carry a second device after the first week? The cheapest test: the owner carries a Core2 for a week after step 3.
