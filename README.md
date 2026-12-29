@@ -12,7 +12,7 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 - Celebrates for 12 seconds when a job is done.
 - Finds something to do while a thread waits for you: ball, plant, book, skipping rope, dance, snack, butterfly, or a walk. An amber mark stays on the screen, and sometimes the robot knocks on the glass.
 - Sleeps and dims the screen when nothing has worked for 15 minutes. Work, news, or a dead website turns the light up. A button gives one minute of light.
-- Wears a hat for each day of the week, in the Thai color of that day: a yellow helmet on Monday, a pink bow on Tuesday, a green frog on Wednesday, an orange beanie on Thursday, blue headphones on Friday, a purple wizard hat on Saturday, and a red cap on Sunday.
+- Wears a hat for each day of the week, unless you pick one in the [dressing room](#dressing-room). It has the Thai color of that day: a yellow helmet on Monday, a pink bow on Tuesday, a green frog on Wednesday, an orange beanie on Thursday, blue headphones on Friday, a purple wizard hat on Saturday, and a red cap on Sunday.
 - Dresses up for Christmas, New Year, Children's Day in Thailand, Chinese New Year, Valentine's Day, Songkran, Halloween, and Loy Krathong.
 - Smokes when one of your websites is down.
 - Grows a garden from your agent hours. One hour is a flower, ten hours are a tree, and the last flower is as tall as the part of the hour that is done. It starts again at midnight.
@@ -58,16 +58,28 @@ The pictures show example threads and numbers.
 | Bar at the bottom | What is left of each Claude plan. Amber: 50% or less. Red: 20% or less. Dark: used. Grey: the number is more than 15 minutes old |
 | Coin | About what the tokens would cost at API prices, in US dollars |
 
-| Button | Robot screen | Thread list | One thread |
-|---|---|---|---|
-| A | Open the list | Up. From the first thread: back to the robot | The thread before |
-| B | Pet the robot | Open the thread | Back to the list |
-| C | Open the list | Down | The next thread |
-| Hold B | Sound on or off | Sound on or off | Sound on or off |
+| Button | Robot screen | Thread list | One thread | Dressing room |
+|---|---|---|---|---|
+| A | Open the list | Up. From the first thread: back to the robot | The thread before | Next hat |
+| B | Pet the robot | Open the thread | Back to the list | Next color |
+| C | Open the list | Down | The next thread | Save and leave |
+| Hold A | Open the dressing room | | | |
+| Hold B | Sound on or off | Sound on or off | Sound on or off | Sound on or off |
 
 The robot comes back by itself after 30 seconds in the list, or 90 seconds in a thread.
 
 Shake the board to make the robot dizzy.
+
+## Dressing room
+
+You can pick the hat and the color yourself. Hold A on the robot screen. The robot stands still and wears each choice at once. Press C to save.
+
+- A goes through the hats. The first choice is Auto: the hat and the color follow the day and the feasts.
+- B goes through 10 colors. On Auto, B keeps the hat of today and changes its color.
+- A saved outfit stays until you change it, also on a feast day and after a restart. It is in `~/.config/wanderbit/outfit`.
+- With no button for 30 seconds, the room closes and nothing is saved.
+
+![Eight outfits in the dressing room, by day and by night](docs/dressing.png)
 
 ## How it works
 

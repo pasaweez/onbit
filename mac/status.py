@@ -61,7 +61,7 @@ QUESTION = re.compile(rf"(?:[?？](?:\s*[(（][^()（）]*[)）])?|{_ASKS}{_POLI
                       rf"|(?:ไหน(?:ดี|ก่อน|บ้าง)*|(?:อะไร|ยังไง|เท่าไร|เมื่อไร)ดี){_POLITE}|[吗呢])\W*$")
 ACTIVE = {"queued", "preparing", "starting", "running", "waiting"}
 ORDER = ["running", "ask", "failed", "new", "seen"]
-ROWS, HOME_AFTER = 4, {"list": 30, "thread": 90}  # threads on the screen; seconds until the robot comes back
+ROWS, HOME_AFTER = 4, {"list": 30, "thread": 90, "dress": 30}  # threads on the screen; seconds until the robot comes back
 
 
 def when(s):
@@ -351,6 +351,48 @@ def skin(day):
     return MOON.get((day.year, day.month, day.day), hat), color
 
 
+# The dressing room. A choice is (hat, color), or None for Auto: the hat of the day, as skin() says.
+OUTFIT = pathlib.Path.home() / ".config/wanderbit/outfit"  # one line, such as "frog FF7FB0". Without it: Auto
+PICKS = [c for _, c in WEEK] + ["F4F4F4", "9A5B33", "4B5563"]  # the day colors, then white, brown, and slate
+
+
+def outfit(path=OUTFIT):
+    """The saved choice. A file that is missing or wrong means Auto."""
+    try:
+        hat, color = path.read_text().split()
+    except (OSError, ValueError):
+        return None
+    return (hat, color) if hat in HATS and color in PICKS else None
+
+
+def save(choice, path=OUTFIT):
+    try:  # run() reads an OSError as a lost board
+        if choice:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(" ".join(choice) + "\n")
+        else:
+            path.unlink(missing_ok=True)
+    except OSError as e:
+        print(f"outfit not saved: {e}", flush=True)
+
+
+def change(room, button, day):
+    """room: (hat or "auto", color) on trial. A is the next hat, B the next color. B on Auto keeps the hat of the day."""
+    hat, color = room
+    if button == "A":
+        ring = ["auto", *HATS]
+        hat = ring[(ring.index(hat) + 1) % len(ring)]
+    elif button == "B":
+        if hat == "auto":
+            hat, color = skin(day)
+        color = PICKS[(PICKS.index(color) + 1) % len(PICKS)]
+    return hat, color
+
+
+def wears(room, day):
+    return skin(day) if not room or room[0] == "auto" else room
+
+
 def skin_line(wear):
     return f"SKIN {HATS.index(wear[0])} {wear[1]}\n".encode()
 
@@ -438,7 +480,12 @@ def ago(s):
 
 
 def move(view, tid, button, tids):
-    """(view, thread) after a button. A is up, C is down, B opens a thread and goes back. Up from the first thread leaves the list."""
+    """(view, thread) after a button. A is up, C is down, B opens a thread and goes back. Up from the first thread leaves the list.
+    H, hold A on the robot, opens the dressing room. Only C leaves it."""
+    if view == "dress":
+        return ("home" if button == "C" else view), None
+    if view == "home" and button == "H":
+        return "dress", None
     at = tids.index(tid) if tid in tids else 0
     if view == "home":
         return ("list", tids[0] if tids else None) if button in ("A", "C") else (view, None)
@@ -450,6 +497,20 @@ def move(view, tid, button, tids):
         return "home", None
     at = max(0, min(at + {"A": -1, "C": 1}.get(button, 0), len(tids) - 1))
     return view, tids[at] if tids else None
+
+
+def press(view, sel, room, button, idle, tids, day, path=OUTFIT):
+    """(view, thread, room) after a button, or after idle seconds without one. Only C in the room saves."""
+    if button is None and view != "home" and idle > HOME_AFTER[view]:
+        return "home", sel, None
+    new, sel = move(view, sel, button, tids)
+    if new != "dress":
+        if view == "dress":
+            save(None if room[0] == "auto" else room, path)
+        return new, sel, None
+    if view != "dress":
+        return new, sel, outfit(path) or ("auto", skin(day)[1])
+    return new, sel, change(room, button, day)
 
 
 FONTS = pathlib.Path(__file__).parent / "fonts"
@@ -477,7 +538,7 @@ class Page:
         self.box(0, 0, w, h, bg)
 
     def color(self, n):
-        r, g, b = bytes.fromhex(PAINT.get(n) or self.colors[n])
+        r, g, b = bytes.fromhex(PAINT.get(n) or self.colors.get(n, n))  # or n is a color in hex
         return self.A.NSColor.colorWithDeviceRed_green_blue_alpha_(r / 255, g / 255, b / 255, 1)
 
     def box(self, x, y, w, h, c):
@@ -679,6 +740,20 @@ def draw_foot(news, busy, subs, hours, used, air=DAYLIGHT, plans=(), old=False):
     return p.png()
 
 
+def draw_room(room, air, day):
+    """Under the robot in the dressing room: what it wears, and what A, B, and C do."""
+    p = Page(62, air, "ground")
+    hat, color = wears(room, day)
+    name = "Auto" if room[0] == "auto" else "No hat" if hat == "plain" else hat.title()
+    x = int(320 - 32 - p.width(name, BIG)) // 4 * 2
+    p.box(x, 4, 22, 22, "k")
+    p.box(x + 2, 6, 18, 18, color)
+    p.text(name, x + 32, 24, 260, BIG, "text")
+    for at, what in ((66, "Hat"), (160, "Color"), (254, "Save")):  # above the three buttons
+        p.text(what, at - 48, 54, 96, BIG, "text", "center")
+    return p.png()
+
+
 def read():
     """(threads, running subagents, agent hours today, jobs, None) or ([], 0, 0, [], why)."""
     try:
@@ -731,6 +806,7 @@ def run():
     pool, job = ThreadPoolExecutor(2), None
     plans, asked, fresh, qjob = [], 0, 0, None  # plans: from plan_order()
     view, sel, button, touched, muted, prev = "home", None, None, 0, False, None
+    room = None  # the choice on trial in the dressing room
     event, who, until = None, "", 0
     busy = time.time()  # when a session or a subagent last worked
     shown = {}  # what the board has now, so only changes are sent
@@ -755,10 +831,8 @@ def run():
                 muted = not muted
                 if not muted:
                     say(port, b"SND done %d\n" % VOLUME)
-            elif view != "home" and time.time() - touched > HOME_AFTER[view]:
-                view = "home"
             else:
-                view, sel = move(view, sel, button, [i[3] for i in items])
+                view, sel, room = press(view, sel, room, button, time.time() - touched, [i[3] for i in items], datetime.now(), OUTFIT)
             button = None
             if not error:
                 tune, title = alert(prev, items) if prev is not None else (None, "")
@@ -776,9 +850,12 @@ def run():
             m = mood(items, srv, event, time.time() - busy > DIM_AFTER)
             now = sky(datetime.now())
             load = computer()
-            want = {"sky": sky_line(now), "skin": skin_line(skin(datetime.now())), "dim": b"DIM %d\n" % dims(time.time(), busy, touched, m)}
+            want = {"sky": sky_line(now), "skin": skin_line(wears(room or outfit(OUTFIT), datetime.now())), "dim": b"DIM %d\n" % dims(time.time(), busy, touched, m)}
             info = details([i[3] for i in items]) if view == "list" else details([sel]) if view == "thread" else {}
-            if view == "thread" and not error:
+            if view == "dress":  # the robot stands still, with nothing in front of it
+                want |= {"head": image(0, draw_head(items, srv, now, muted, load)), "foot": image(178, draw_room(room, now, datetime.now())),
+                         "load": b"LOAD 0 0\n", "grow": b"GROW %d\n" % (hours * 10), "mood": b"MOOD dress\n"}
+            elif view == "thread" and not error:
                 page = draw_thread(next(i for i in items if i[3] == sel), items, srv, now, muted, load, info.get(sel, (0, 0, "")))
                 want |= {"mood": b"MOOD off\n", "list": image(0, page)}
             elif error or view == "list":
@@ -812,6 +889,61 @@ def run():
             port = None
             shown.clear()
             time.sleep(POLL)
+
+
+def dress_run():
+    """run() itself with a fake board: from the button lines to what the board gets."""
+    class Stop(Exception):
+        pass
+    sent, clock_, seen = [], [1000.0], {}
+
+    class Port:
+        answers = []
+        steps = [("H", None), ("A", None), ("B", None), ("C", None), ("H", None), ("A", "ask"), (None, "error"), (None, "late"), (None, "stop")]
+
+        def write(self, data):
+            sent.append(data)
+            self.answers.append(b"OK\n")
+
+        def readline(self):
+            if self.answers:
+                return self.answers.pop()
+            if not self.steps:
+                raise Stop
+            button, then = self.steps.pop(0)
+            seen[len(sent)] = then
+            if then == "ask":
+                items.append(("ask", "Operation Big Cat: x", 1, "a", "completed", "t"))
+            seen["error"] = "no table" if then == "error" else seen.get("error") if then is None else None
+            clock_[0] += 31 if then in ("late", "stop") else 1
+            return f"BTN {button}\n".encode() if button else b""
+
+    items, g = [], globals()
+    with tempfile.TemporaryDirectory() as d:
+        fake = {"connect": Port, "read": lambda: (list(items), 2, 1.0, [], seen.get("error")), "server": lambda: ("green", ""), "details": lambda tids: {},
+                "usage": lambda now: None, "computer": lambda: (1, 1), "HUB": pathlib.Path(d) / "no", "OUTFIT": pathlib.Path(d) / "outfit", "POLL": 0.5}
+        real, real_time, old = {k: g[k] for k in fake}, time.time, sys.stdout
+        g.update(fake)
+        time.time = lambda: clock_.__setitem__(0, clock_[0] + .01) or clock_[0]
+        sys.stdout = io.StringIO()
+        try:
+            run()
+        except Stop:
+            pass
+        finally:
+            sys.stdout, time.time = old, real_time
+            g.update(real)
+        saved = (pathlib.Path(d) / "outfit").read_text()
+    worn = [s.decode().strip() for s in sent if s.startswith(b"SKIN")]
+    moods = [s.decode().strip() for s in sent if s.startswith(b"MOOD")]
+    today_ = skin_line(skin(datetime.now())).decode().strip()
+    assert saved.startswith("plain "), saved
+    first = worn[0]
+    assert first == today_ and worn[-1] == "SKIN 0 " + saved.split()[1], worn  # after the timeout: the saved outfit again
+    assert any(w.startswith(f"SKIN {HATS.index('cap')} ") for w in worn), worn  # the second visit tried the next hat
+    assert "MOOD dress" in moods and b"SND ask %d\n" % VOLUME in sent and b"LOAD 0 0\n" in sent, moods
+    second = len(moods) - 1 - moods[::-1].index("MOOD dress")
+    assert moods[second + 1:] and moods[-1] != "MOOD dress", moods
 
 
 def test():
@@ -926,6 +1058,31 @@ def test():
     assert plan_order([("x@a", 9), ("t@a", 0), ("y@a", 80), ("g@a", 53), ("n@a", None)], "g@a big\nt@a\n\nbad") == [
         (True, 53), (False, 0), (False, 80), (False, 9)]
     assert [heavy(x) for x in [(79, 79), (80, 89.9), (90, 10)]] == [[], [("cpu", "y"), ("ram", "y")], [("cpu", "r")]]
+    tue = datetime(2026, 12, 1)
+    with tempfile.TemporaryDirectory() as d:
+        f = pathlib.Path(d) / "new/outfit"
+        assert outfit(f) is None
+        go = lambda state, button, idle=0: press(state[0], None, state[1], button, idle, ids, tue, f)[::2]
+        home = "home", None
+        room = go(home, "H")
+        assert room == ("dress", ("auto", "FF7FB0")) and not f.exists()
+        hat = go(room, "A")
+        assert hat == ("dress", ("plain", "FF7FB0")) and go(hat, "A")[1][0] == "cap"
+        assert go(room, "B") == ("dress", ("bow", "35B36B"))  # out of Auto: the hat of the day, the next color
+        assert change(("frog", PICKS[-1]), "B", tue) == ("frog", PICKS[0]) and change((HATS[-1], "9A5B33"), "A", tue) == ("auto", "9A5B33")
+        assert go(hat, None, 29) == hat and go(hat, None, 31) == home and not f.exists()  # no save without C
+        assert go(hat, "C") == home and outfit(f) == ("plain", "FF7FB0") and f.read_text() == "plain FF7FB0\n"
+        assert go(home, "H") == hat  # the room opens with the saved choice
+        assert wears(outfit(f), datetime(2026, 12, 25)) == ("plain", "FF7FB0")  # also on a feast day
+        assert go(("dress", ("auto", "FF7FB0")), "C") == home and not f.exists()
+        for day in (tue, datetime(2026, 12, 25), datetime(2027, 2, 6)):
+            assert wears(None, day) == wears(("auto", "F4F4F4"), day) == skin(day)
+        for broken in (b"", b"frog", b"crown FF7FB0", b"frog zz", b"\xff\xfe", b"a b c"):
+            f.write_bytes(broken)
+            assert outfit(f) is None, broken
+        save(("frog", "FF7FB0"), pathlib.Path(d))  # it cannot write here: the job goes on
+    assert move("home", None, "H", []) == ("dress", None) and move("dress", None, "A", ids) == ("dress", None)
+    dress_run()
     class Port:  # a button that comes before the answer is kept
         lines = [b"BTN A\n", b"OK\n"]
         write = lambda self, data: None

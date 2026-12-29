@@ -5,8 +5,8 @@
 #pragma once
 #include <M5Unified.h>
 
-enum Mood { OFF, IDLE, WORK, ASK, WAIT, DONE_, FAIL, SLEEP, LOVE, DIZZY };
-static const char* MOODS[] = {"off", "idle", "work", "ask", "wait", "done", "fail", "sleep"};
+enum Mood { OFF, IDLE, WORK, ASK, WAIT, DONE_, FAIL, SLEEP, DRESS, LOVE, DIZZY };  // DRESS: stands still in the dressing room
+static const char* MOODS[] = {"off", "idle", "work", "ask", "wait", "done", "fail", "sleep", "dress"};
 
 static const int STAGE_Y = 38, STAGE_H = 140, PX = 6, GROUND = 126;
 enum { C_SKY, C_BODY, C_GROUND, C_EYE, C_TEAL, C_AMBER, C_INK, C_RED, C_SOIL, C_PINK, C_WHITE, C_DIM, C_GREY, C_GREEN, C_BLUE, C_HILL };
