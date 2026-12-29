@@ -16,11 +16,11 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 - Grows a garden from your agent hours. One hour is a flower, ten hours are a tree, and the last flower is as tall as the part of the hour that is done. It starts again at midnight.
 - Sends out one small helper with a box for each subagent, up to six.
 - Gets a visit from a cat now and then, when nothing works.
-- Shows one large robot for each session that works now, and one small robot for each subagent.
+- Shows one large robot for each session that works now, and one small robot for each subagent. When they do not fit, it shows a number.
 - Shows one icon for each thread that waits for you.
 - Counts agent hours. This is the man-hour for agents: two agents that work for one hour at the same time are 2 agent hours. Sessions and subagents both count, from midnight. A session that waits for its subagent counts too.
 - Shows the tokens you used today, and about what they would cost at API prices.
-- Shows a battery for each Claude account on your [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) hub: how much of the plan is left. It counts the 5-hour or the weekly limit, whichever has less.
+- Shows a battery for each Claude account on your [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) hub: how much of the plan is left. It counts the 5-hour or the weekly limit, whichever has less. The number is the percent left. It shows the three accounts with the most left.
 - Is light from 06:00 to 18:00 and dark at night. The sun and the moon move with the time.
 
 ![One, two, three, four, and six sessions](docs/sessions.gif)
@@ -40,7 +40,7 @@ The pictures show example threads and numbers.
 | Window with a cross | Red: a website is down. Pale: the Mac is offline, or the first check is not done |
 | Hourglass | Agent hours today |
 | Lightning | Tokens today |
-| Battery | What is left of one Claude plan. Amber: 50% or less. Red: 20% or less. Black: nothing. A dull edge: the number is more than 15 minutes old |
+| Battery | What is left of one Claude plan. Amber: 50% or less. Red: 20% or less. Black: nothing. Grey: the number is more than 15 minutes old |
 | Coin | About what the tokens would cost at API prices, in US dollars |
 
 | Button | Robot screen | Thread list |
