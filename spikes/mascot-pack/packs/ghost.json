@@ -1,0 +1,22 @@
+{
+ "name": "Ghost",
+ "colors": {"P": "DDE2FF", "S": "F8F9FF", "c": "2E2A4A", "d": "C3C9F2", "a": "6B4A7A", "1": "FF9DBB", "2": "B8BEE8"},
+ "body": [
+  "................",
+  "........PP......",
+  ".....PPPPPP.....",
+  "...PPPPPPPPPP...",
+  "..PPPPPPPPPPPP..",
+  "..PSSSSSSSSSSP..",
+  "..PSSSSSSSSSSP..",
+  "..PSSSSSSSSSSP..",
+  "..PSSSSSSSSSSP..",
+  "..P11SSSSSS11P..",
+  "..PSSSSSSSSSSP..",
+  "..PPPPPPPPPPPP..",
+  "....dd....dd....",
+  "....dd....dd....",
+  "................",
+  "................"
+ ]
+}

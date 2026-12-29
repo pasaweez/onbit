@@ -1,0 +1,22 @@
+{
+ "name": "Cactus",
+ "colors": {"P": "3F9B4F", "S": "A8E08A", "c": "1F3320", "d": "9C4A2A", "a": "7A3040", "1": "D9774A", "2": "FF6FA5"},
+ "body": [
+  ".....22..22.....",
+  "......2222......",
+  "......PPPP......",
+  "....PPPPPPPP....",
+  "...PPPPPPPPPP...",
+  "..PSSSSSSSSSSP..",
+  "..PSSSSSSSSSSP..",
+  "..PSSSSSSSSSSP..",
+  "..PSSSSSSSSSSP..",
+  "..PSSSSSSSSSSP..",
+  "..1SSSSSSSSSS1..",
+  "..111111111111..",
+  "....dd....dd....",
+  "....dd....dd....",
+  "................",
+  "................"
+ ]
+}
