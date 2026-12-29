@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.12"
 # dependencies = ["pyserial", "pillow", "psutil", "pyobjc-framework-Cocoa", "pyobjc-framework-CoreText"]
 # ///
 """Shows T3 Code threads that wait for the owner, and the home server, on an M5Stack.
