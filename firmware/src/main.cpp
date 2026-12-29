@@ -127,6 +127,7 @@ void loop() {
       else { pngLen = len; pngCrc = crc; pngY = y; pngAt = millis(); }
     }
     else if (line.startsWith("SKY ")) Serial.println(setSky(line.c_str()) ? "OK" : "ERR sky");
+    else if (line.startsWith("JOB ")) Serial.println(setJobs(line.c_str()) ? "OK" : "ERR job");
     else if (line.startsWith("SKIN ")) Serial.println(setSkin(line.c_str()) ? "OK" : "ERR skin");
     else if (line.startsWith("MOOD ")) {
       Mood m = OFF;

@@ -214,6 +214,10 @@ static uint32_t want[16];    // the palette for this minute
 static int load = 1;         // sessions that work now. Each number has its own way to work.
 static int subs = 0;         // subagents that work now: one small robot for each, up to six
 static float grown = 0;      // agent hours today: one flower for each hour, one tree for each ten
+// What the sessions really do, up to six, from their tool calls. mac/status.py has the same order in JOBS.
+enum Job { ANY, CODING, WRITE, DRAW, READ, WEB, RUN, PONDER, LEAD, JOB_COUNT };
+static uint8_t jobs[6];
+static int jobCount = 0;
 static bool catNow;          // tools/sim.cpp calls the cat with this
 static int forced = -1;      // tools/sim.cpp picks the act with this
 
@@ -244,6 +248,19 @@ static bool setSky(const char* line) {
   want[C_TEAL] = dayColor;
   static const uint8_t AIR[] = {C_SKY, C_GROUND, C_SOIL, C_HILL, C_WHITE};
   for (int k = 0; k < 5; k++) want[AIR[k]] = c[k] & 0xFFFFFF;
+  return true;
+}
+
+// "JOB <one number for each session, up to six>". "JOB 0": not known.
+static bool setJobs(const char* line) {
+  uint8_t got[6]; int n = 0;
+  for (const char* c = line + 3; *c == ' ' && n < 6; n++) {
+    char* end; const long v = strtol(c + 1, &end, 10);
+    if (end == c + 1 || v < 0 || v >= JOB_COUNT) return false;
+    got[n] = v; c = end;
+  }
+  if (!n) return false;
+  memcpy(jobs, got, n); jobCount = got[0] == ANY ? 0 : n;
   return true;
 }
 
@@ -397,6 +414,106 @@ static void bubble(int x, int y, int s, uint8_t c) {
   art(BANG, 5, x + 2 * s, y + s + 1, s, C_INK);
 }
 
+// The robot does one job for as long as the session does. dir: 1 has the tools on the right, -1 on the left.
+static void jobPose(Job job, float t, int dir, Pose& p) {
+  float work = 0, rest = 0;  // the arm with the tool, and the other one
+  p.mouth = SMALL; p.y = 0; p.gx = 1; p.gy = 0;
+  switch (job) {
+    case WRITE:  p.gy = 1; p.gx = (int)(t * 1.6f) % 3 - 1; work = .35f + .1f * ((int)(t * 6) % 2); break;
+    case DRAW:   work = .75f + .25f * ((int)(t * 2.5f) % 3); p.mouth = part(t, 9, 0) > .85f ? SMILE : SMALL; if (p.mouth == SMILE) p.eyes = HAPPY; break;
+    case READ:   p.legs = 0; p.gy = 1; p.gx = (int)(t * 1.6f) % 3 - 1; break;
+    case WEB:    work = .85f; p.gy = part(t, 3, 0) < .5f; break;
+    case RUN:    work = part(t, .9f, 0) < .3f ? .25f : .6f; p.eyes = part(t, 7, 0) > .8f ? WIDE : p.eyes; break;
+    case PONDER: work = 1; p.gy = -1; p.gx = part(t, 5, 0) < .7f ? 1 : 0; p.mouth = FLAT; break;
+    case LEAD:   work = 1; rest = part(t, 1.6f, 0) < .5f ? .8f : .2f; p.mouth = part(t, .5f, 0) < .5f ? TALK : SMALL; break;
+    default:     p.lap = 1; p.gy = 1; p.gx = (int)(t * 1.4f) % 3 - 1; p.y = part(t, .26f, 0) < .5f ? 0 : 1; return;
+  }
+  (dir > 0 ? p.armR : p.armL) = work; (dir > 0 ? p.armL : p.armR) = rest;
+  if (dir < 0 && job != WRITE && job != READ) p.gx = -p.gx;
+}
+
+static void jobTools(Job job, float t, int cx, int G, int hand, int dir) {
+  auto box = [&](int from, int y, int w, int h, uint8_t c) { px.fillRect(dir > 0 ? cx + from : cx - from - w, y, w, h, c); };
+  auto side = [&](int from) { return cx + dir * from; };
+  switch (job) {
+    case WRITE: {  // a page that fills with words
+      px.fillRect(cx - 36, G - 44, 72, 46, C_INK); px.fillRect(cx - 34, G - 42, 68, 42, C_WHITE);
+      const int done = min(1.0f, part(t, 10, 0) * 1.1f) * 4 * 28;
+      int x = 0, y = 0;
+      for (int k = 0; k < 4; k++) {
+        y = G - 36 + k * 9; x = max(0, min(28, done - k * 28));
+        for (int i = 0; i < x; i++) if ((i * 5 + k * 3) % 7) px.fillRect(cx - 28 + i * 2, y, 2, k ? 2 : 4, k ? C_GREY : C_BLUE);
+        if (x < 28) break;
+      }
+      x = cx - 28 + x * 2;
+      for (int i = 0; i < 9; i++) px.fillRect(x + i * 2, y - 2 - i * 2, 6, 4, i ? i > 7 ? C_PINK : C_AMBER : C_INK);
+      break;
+    }
+    case DRAW: {  // a picture in four steps: sky, hill, sun, house
+      const float v = part(t, 9, 0) * 1.25f;
+      box(54, G - 36, 4, 38, C_DIM); box(98, G - 36, 4, 38, C_DIM); box(48, G - 36, 60, 4, C_DIM);
+      box(48, G - 90, 60, 54, C_INK); box(50, G - 88, 56, 50, C_WHITE);
+      box(50, G - 88, 56, 34 * clamp01(v * 4), C_EYE);
+      if (v > .25f) box(50, G - 54, 56 * clamp01(v * 4 - 1), 16, C_GREEN);
+      if (v > .5f) px.fillCircle(side(94), G - 76, 7 * clamp01(v * 4 - 2), C_AMBER);
+      if (v > .75f) { const float s = clamp01(v * 4 - 3); box(60, G - 46 - 14 * s, 20, 14 * s, C_RED); if (s == 1) { box(58, G - 64, 24, 4, C_INK); box(68, G - 54, 6, 8, C_AMBER); } }
+      box(34, hand + 2, 14, 4, C_INK); box(46, hand, 6, 8, v < .25f ? C_EYE : v < .5f ? C_GREEN : v < .75f ? C_AMBER : C_RED);
+      break;
+    }
+    case READ: {
+      const float turn = part(t, 2.6f, 0);
+      px.fillRect(cx - 38, G - 22, 76, 24, C_INK);
+      px.fillRect(cx - 36, G - 20, 34, 20, C_BLUE); px.fillRect(cx + 2, G - 20, 34, 20, C_BLUE);
+      px.fillRect(cx - 36, G - 26, 34, 6, C_WHITE); px.fillRect(cx + 2, G - 26, 34, 6, C_WHITE);
+      if (turn < .22f) { const float r = turn / .22f * 3.14f; px.fillTriangle(cx - 4, G - 24, cx + 4, G - 24, cx + cosf(r) * 34, G - 26 - sinf(r) * 22, C_WHITE); }
+      px.fillRect(cx - 8, G - 14, 16, 8, C_AMBER);
+      break;
+    }
+    case WEB: {  // a globe that turns, under a magnifying glass
+      const int gx = side(82), gy = G - 44;
+      box(78, G - 18, 8, 16, C_DIM); box(64, G - 4, 36, 6, C_INK);
+      px.fillCircle(gx, gy, 30, C_INK); px.fillCircle(gx, gy, 27, C_BLUE);
+      for (int k = 0; k < 5; k++) {
+        const float at = part(t, 7, k / 5.0f) * 2 - 1, wide = sqrtf(1 - at * at);  // thin at the edge
+        const int up = (k * 13) % 5 * 8 - 16; const float room = sqrtf(1 - up * up / 729.0f);
+        px.fillEllipse(gx + at * 22 * room, gy + up, 9 * wide * room, 5, C_GREEN);
+      }
+      px.fillRect(gx - 14, gy - 18, 8, 4, C_WHITE);
+      const int mx = side(54), my = hand - 8 + 2 * (part(t, 3, 0) < .5f);
+      for (int i = 0; i < 5; i++) px.fillRect(mx - dir * (8 + i * 3) - 2, my + 8 + i * 3, 6, 6, C_INK);
+      px.fillCircle(mx, my, 13, C_INK); px.fillCircle(mx, my, 9, C_EYE); px.fillRect(mx - 6, my - 6, 4, 4, C_WHITE);
+      break;
+    }
+    case RUN: {  // a console: the robot hits the button, and lines come out
+      const bool down = part(t, .9f, 0) < .3f;
+      box(46, G - 88, 72, 54, C_INK); box(48, G - 86, 68, 8, C_GREY);
+      for (int k = 0; k < 3; k++) px.fillRect(side(82) - 30 + k * 8, G - 84, 4, 4, k == 0 ? C_RED : k == 1 ? C_AMBER : C_GREEN);
+      const int n = t / .9f;
+      for (int k = 0; k < 4; k++) {
+        const int w = k == 3 && down ? 6 : 14 + (n + k) * 11 % 34;
+        px.fillRect(side(82) - 30, G - 72 + k * 9, 4, 4, C_AMBER); px.fillRect(side(82) - 22, G - 72 + k * 9, w, 4, (n + k) % 5 ? C_GREEN : C_WHITE);
+      }
+      box(50, G - 34, 64, 36, C_INK); box(52, G - 32, 60, 32, C_GREY);
+      box(38, G - 30, 14, 32, C_INK); box(40, G - (down ? 32 : 36), 12, down ? 4 : 8, C_RED);
+      for (int k = 0; k < 3; k++) box(62 + k * 14, G - 22, 8, 8, (n + k) % 3 ? C_GREEN : C_AMBER);
+      break;
+    }
+    case PONDER: {
+      for (int k = 0; k < 2; k++) px.fillCircle(side(50 + k * 12), 44 - k * 10, 3 + k * 2, C_WHITE);
+      const int bx = side(92); px.fillEllipse(bx, 20, 34, 16, C_WHITE);
+      for (int k = 0; k < 3; k++) px.fillRect(bx - 16 + k * 13, 18 - 4 * ((int)(t * 2.5f) % 4 == k), 6, 6, C_INK);
+      break;
+    }
+    case LEAD: {  // a megaphone for the helpers
+      box(40, hand - 2, 8, 12, C_INK);
+      for (int i = 0; i < 6; i++) { box(46 + i * 4, hand - 4 - i * 2, 4, 16 + i * 4, C_INK); box(46 + i * 4, hand - 2 - i * 2, 4, 12 + i * 4, i > 4 ? C_WHITE : C_AMBER); }
+      if (part(t, .5f, 0) < .5f) for (int k = -1; k < 2; k++) for (int i = 0; i < 3; i++) box(76 + i * 4, hand + 2 + k * 14 + k * i * 3, 4, 4, C_RED);
+      break;
+    }
+    default: break;
+  }
+}
+
 static void drawMascot(Mood mood, uint32_t since) {
   static float x = 160, goal = 160, tallV;
   static uint32_t blinkAt, gazeAt, actAt, last, deskAt;
@@ -435,8 +552,15 @@ static void drawMascot(Mood mood, uint32_t since) {
   }
   if (mood == WORK && load != wasLoad) { tallV -= 3.5f; goal = 160; act = CALM; actAt = deskAt = now; actLen = 3; }
   wasLoad = load;
-  const bool two = mood == WORK && load == 2, juggles = mood == WORK && load > 2;
-  if (two && act == CALM && now >= deskAt) { deskAt = now + 3800 + random(2200); goal = goal == 92 ? 228 : 92; }  // runs to the other desk
+  const bool two = mood == WORK && load == 2, many = mood == WORK && load > 2;
+  const bool known = mood == WORK && jobCount && !(many && now % 12000 >= 9000), juggles = many && !known;  // with three or more: one job for 9 s, a short juggle, the next job
+  if (known) act = CALM;  // a real job has one pose
+  if (two && act == CALM && now >= deskAt) { deskAt = now + (known ? 9000 : 3800) + random(2200); goal = goal == 92 ? 228 : 92; }  // runs to the other desk
+  const bool right = two && goal > 160;
+  const Job job = known ? (Job)jobs[(many ? now / 12000 : right) % jobCount] : ANY;
+  const int dir = right ? -1 : 1;
+  if (known && !two) goal = job == CODING || job == WRITE || job == READ ? 160 : 130;
+  if (juggles) goal = 160;
   if (juggles && load > 3) goal = 160 + sinf(t * .8f) * 34;  // rolls on a ball
   const float a = (now - actAt) / 1000.0f, u = a / actLen;
 
@@ -505,6 +629,9 @@ static void drawMascot(Mood mood, uint32_t since) {
       p.zoom = 2 / 3.0f; p.y = 28; p.lift = part(t, .24f, 0) < .5f ? 1 : 2; p.lean = -cosf(t * .8f) * .9f + s * .3f;
       p.eyes = part(t, 2.6f, 0) < .3f ? WIDE : p.eyes;
     }
+  } else if (known && !walking) {
+    p.lamp = part(t, .8f, 0) < .5f ? 'a' : 'x';
+    jobPose(job, t, dir, p);
   } else if (mood == WORK && !walking) {
     p.lap = !two; p.gy = 1; p.gx = (int)(t * 1.4f) % 3 - 1;  // reads along the line
     p.mouth = SMALL; p.lamp = part(t, .8f, 0) < .5f ? 'a' : 'x'; p.y = part(t, .26f, 0) < .5f ? 0 : 1;
@@ -573,7 +700,7 @@ static void drawMascot(Mood mood, uint32_t since) {
   c.armL += (p.armL - c.armL) * f; c.armR += (p.armR - c.armR) * f; c.lean += (p.lean - c.lean) * f;
   c.y += (p.y - c.y) * quick; c.dx += (p.dx - c.dx) * quick;
   c.zoom += (p.zoom - c.zoom) * slow; c.legs += (p.legs - c.legs) * f; c.lap += (p.lap - c.lap) * slow;
-  desks += (two - desks) * slow; jug += (juggles - jug) * slow;
+  desks += ((two && !known) - desks) * slow; jug += (juggles - jug) * slow;
   c.eyes = p.eyes; c.mouth = p.mouth; c.gx = p.gx; c.gy = p.gy; c.lift = p.lift; c.lamp = p.lamp;
 
   sky(t);
@@ -604,6 +731,7 @@ static void drawMascot(Mood mood, uint32_t since) {
     px.fillRect(lx - 44, G - 4, 88, 6, C_INK);
   };
   laptop(cx, c.lap);
+  if (known && !walking && c.lap < .2f) jobTools(job, t, cx, G, G - 36 * c.zoom - (dir > 0 ? c.armR : c.armL) * 24 * c.zoom - c.y, dir);
   laptop(92, desks); laptop(228, desks);
   if (desks > .8f && mood == WORK)
     for (int d = 0; d < 2; d++) for (int k = 0; k < 3; k++) {  // both jobs go on. The one with the robot is faster.

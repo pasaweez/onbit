@@ -164,6 +164,68 @@ def details(tids):
         return {}
 
 
+# What a session does now. The robot has one pose for each, in this order (enum Job in scene.h).
+JOBS = "any code write draw read web run think lead".split()
+STEPS = """select type, status, updated_at, coalesce(json_extract(payload_json, '$.toolName'), ''),
+coalesce(json_extract(payload_json, '$.fileName'), json_extract(payload_json, '$.input.file_path'), ''),
+coalesce(json_extract(payload_json, '$.description'), json_extract(payload_json, '$.input.description'), ''),
+case type when 'command_execution' then substr(json_extract(payload_json, '$.input'), 1, 4000) else '' end
+from orchestration_v2_projection_turn_items
+where thread_id = ? and type in ('command_execution', 'dynamic_tool', 'file_change', 'web_search', 'subagent') order by ordinal desc limit 8"""
+DRAWN, WRITTEN = r"\.(?:svg|png|jpe?g|gif|css|excalidraw|drawio)\b", r"\.(?:md|mdx|txt|docx?|pptx?)\b"
+VERBS = {"draw": "draw|redraw|render|sketch|paint|design|screenshot", "web": "browse|download|fetch|open|sign in|log in|click|fill",
+         "read": "read|locate|list|show|see|look|find|search|get|inspect|view|print|count|compare|check whether|outline|explore",
+         "run": "run|test|build|flash|merge|commit|push|install|start|restart|stop|deploy|check|verify|measure|try|launch|wait|clean|remove|delete",
+         "edit": "add|fix|write|change|update|edit|replace|move|make|create|put|polish|let|set|turn|rename|implement|pick|give"}
+COMMANDS = {"web": r"curl |ego-browser|wget ", "edit": r"write_text|cat >|sed -i|apply_patch|tee ", "run": r"\b(?:test|build|pio|npm|pnpm|docker|gh|git (?:commit|push|merge))\b",
+            "read": r"\b(?:rg|grep|cat|ls|find|head|tail|sed -n|git (?:log|diff|show|status))\b"}
+
+
+def edits(text):
+    """The kind of file that an edit is about."""
+    return "code" if re.search(r"\.(?:py|[jt]sx?|cpp|h|c|go|rs|sh|java|swift|sql|vue|html|json|ya?ml|toml)\b", text) else "draw" if re.search(DRAWN, text) else "write" if re.search(WRITTEN, text) else "code"
+
+
+def step(kind, tool, file, about, command):
+    """The job of one tool call, or None if it says nothing."""
+    tool = tool.rpartition("__")[2]
+    if kind == "web_search" or re.match("Web|preview_|browser", tool):
+        return "web"
+    if kind == "file_change" or tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+        return edits(file)
+    if tool in ("Read", "Grep", "Glob", "LS") or "search" in tool:
+        return "draw" if re.search(DRAWN, file) else "read"
+    if kind == "command_execution" or "run" in tool:
+        found = next((j for j, v in VERBS.items() if re.match(rf"(?:{v})\b", about, re.I)), None) or next((j for j, v in COMMANDS.items() if re.search(v, command)), "run")
+        return edits(command) if found == "edit" else found
+    return "draw" if "html" in tool or tool == "Artifact" else None
+
+
+def job(steps, now):
+    """The job of one session from its last tool calls, the newest first. The most frequent one wins, so the robot does not jump between poses."""
+    if any(s[0] == "subagent" and s[1] == "running" for s in steps):
+        return "lead"
+    if not steps:
+        return "think"
+    if all(s[1] != "running" for s in steps) and (now - when(steps[0][2])).total_seconds() > 20:
+        return "think"  # no tool for a while: it thinks or writes its reply
+    points = collections.Counter()
+    for n, (kind, status, _, *rest) in enumerate(steps):
+        if found := step(kind, *rest):
+            points[found] += 4 if status == "running" else 2 if n == 0 else 1
+    return points.most_common(1)[0][0] if points else "any"
+
+
+def works(items, db, now):
+    """The jobs of the sessions that work, up to six, always in the same order."""
+    tids = sorted(i[3] for i in items if i[0] == "running")
+    return [job(db.execute(STEPS, (tid,)).fetchall(), now) for tid in tids[:6]]
+
+
+def job_line(jobs):
+    return f"JOB {' '.join(str(JOBS.index(j)) for j in jobs) or 0}\n".encode()
+
+
 def subagents(db):
     return sum(status in ACTIVE for status, in db.execute(SUBAGENTS))
 
@@ -616,17 +678,18 @@ def draw_foot(news, busy, subs, hours, used, air=DAYLIGHT, plans=(), old=False):
 
 
 def read():
-    """(threads, running subagents, agent hours today, None) or ([], 0, 0, why)."""
+    """(threads, running subagents, agent hours today, jobs, None) or ([], 0, 0, [], why)."""
     try:
         db = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=2)
         try:
             now = datetime.now(timezone.utc)
-            return threads(db, now), subagents(db), agent_hours(db, now), None
+            items = threads(db, now)
+            return items, subagents(db), agent_hours(db, now), works(items, db, now), None
         finally:
             db.close()
     except (sqlite3.Error, ValueError, KeyError) as e:
         print(f"T3 read failed: {e}", flush=True)
-        return [], 0, 0, str(e)[:60]
+        return [], 0, 0, [], str(e)[:60]
 
 
 PRESSED = []  # buttons that arrive while the Mac waits for an answer
@@ -684,7 +747,7 @@ def run():
             qjob, asked = pool.submit(quota), time.time()
         try:
             port = port or connect()
-            items, subs, hours, error = read()
+            items, subs, hours, jobs, error = read()
             old = view
             if button == "M":
                 muted = not muted
@@ -721,14 +784,14 @@ def run():
             else:
                 foot = draw_foot(speech(m, srv, who), sum(i[0] == "running" for i in items), subs, hours, usage(datetime.now()), now,
                                  plans, time.time() - fresh > 3 * QUOTA_POLL)
-                want |= {"head": image(0, draw_head(items, srv, now, muted, load)), "foot": image(178, foot), "load": b"LOAD %d %d\n" % (sum(i[0] == "running" for i in items), subs), "grow": b"GROW %d\n" % (hours * 10), "mood": f"MOOD {m}\n".encode()}
+                want |= {"head": image(0, draw_head(items, srv, now, muted, load)), "foot": image(178, foot), "load": b"LOAD %d %d\n" % (sum(i[0] == "running" for i in items), subs), "grow": b"GROW %d\n" % (hours * 10), "job": job_line(jobs), "mood": f"MOOD {m}\n".encode()}
             if "list" in shown and "list" not in want or "head" in shown and "head" not in want:
                 shown.clear()
             send = {k: v for k, v in want.items() if shown.get(k) != v} or {"ping": b"PING\n"}
             for k, v in send.items():
                 ans = say(port, v)
                 if k not in ("ping", "head") or ans != "OK":  # the head changes every few seconds
-                    print(f"{datetime.now():%H:%M:%S} {k} {v.decode().strip() if k in ('mood', 'sky', 'skin', 'load', 'dim', 'grow') else len(v)} {ans}", flush=True)
+                    print(f"{datetime.now():%H:%M:%S} {k} {v.decode().strip() if k in ('mood', 'sky', 'skin', 'job', 'load', 'dim', 'grow') else len(v)} {ans}", flush=True)
                 if ans != "OK":
                     shown.clear()
                     break
@@ -808,6 +871,18 @@ def test():
         assert move(*before, button, ids) == after, (before, button)
     assert move("list", None, "B", []) == ("home", None) and move("thread", "a", None, []) == ("list", None)
     assert gist(["ok\nEN: It `works`.", "EN: Old."]) == "It works." and gist(["## Hi [x](y)\nmore"]) == "Hi x" and gist([]) == ""
+    for args, want in [(("command_execution", "", "", "Read the loop", "cat a.py"), "read"), (("command_execution", "", "", "Add the bar", "cat > bar.svg"), "draw"),
+                       (("command_execution", "", "", "Update the README", "x README.md"), "write"), (("command_execution", "", "", "Fix it", "a.py b.md"), "code"),
+                       (("command_execution", "", "", "", "pnpm test"), "run"), (("command_execution", "", "", "", "rg x"), "read"), (("dynamic_tool", "Read", "a.py", "", ""), "read"),
+                       (("file_change", "", "spec.md", "", ""), "write"), (("dynamic_tool", "mcp__x__Edit", "a.ts", "", ""), "code"), (("web_search", "", "", "", ""), "web"),
+                       (("dynamic_tool", "mcp__t3-code__preview_act", "", "", ""), "web"), (("dynamic_tool", "Skill", "", "", ""), None)]:
+        assert step(*args) == want, args
+    t0 = when("2026-01-01T00:01:00.000Z")
+    did = lambda tool, status="completed", at="00:58", kind="dynamic_tool": (kind, status, f"2026-01-01T00:{at}.000Z", tool, "a.py", "", "")
+    assert job([did("Read", at="00:59"), did("Edit"), did("Edit"), did("Edit")], t0) == "code"  # one look at a file changes nothing
+    assert job([did("Read", at="00:59"), did("Read"), did("Edit")], t0) == "read" and job([did("Read", at="00:20")], t0) == "think" and job([], t0) == "think"
+    assert job([did("Read", at="00:20", status="running")], t0) == "read" and job([did("Read"), did("", "running", kind="subagent")], t0) == "lead"
+    assert job_line([]) == b"JOB 0\n" and job_line(["draw", "run", "read"]) == b"JOB 3 6 4\n"
     p = Page(40, DAYLIGHT)
     assert len(p.wrap("one two three " * 20, 296, 3)) == 3 and all(p.width(x, OTHER) <= 296 for x in p.wrap("ทดสอบ" * 20, 296, 9))
     db.executescript("delete from orchestration_v2_projection_runs; delete from orchestration_v2_projection_subagents; delete from orchestration_v2_projection_threads;")
@@ -864,6 +939,8 @@ def test():
         assert re.findall(r'^  \{"(\w+)", \d', scene.read_text(), re.M) == HATS
         pal = re.findall(r"0x([0-9A-F]{6})", scene.read_text())
         assert [[pal[n + k] for k in (0, 2, 8, 15, 10)] for n in (0, 16)] == [NOON[2].split(), NIGHT[2].split()]
+    if scene.exists():
+        assert re.search(r"enum Job \{(.*?), JOB_COUNT", scene.read_text())[1].count(",") + 1 == len(JOBS)
     for name, rows in ICONS.items():
         assert len({len(row) for row in rows}) == 1 and set("".join(rows)) <= set(PAINT) | set("#.L"), name
     print("ok")
@@ -873,7 +950,7 @@ if __name__ == "__main__":
     if "--test" in sys.argv:
         test()
     elif "--png" in sys.argv:
-        items, _, _, error = read()
+        items, *_, error = read()
         pathlib.Path(sys.argv[sys.argv.index("--png") + 1]).write_bytes(draw_list(items, server(), error, None, sky(datetime.now()), info=details([i[3] for i in items])))
     else:
         run()

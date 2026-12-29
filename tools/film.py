@@ -2,7 +2,7 @@
 
   uv run --with pyserial --with pillow --with psutil --with pyobjc-framework-Cocoa --with pyobjc-framework-CoreText --no-project python tools/film.py
 
-Writes docs/moods.png, docs/day.png, docs/outfits.png, docs/threads.png, docs/wanderbit.gif, docs/sessions.gif, and docs/garden.gif. Needs clang++ and ffmpeg."""
+Writes docs/moods.png, docs/day.png, docs/outfits.png, docs/threads.png, docs/jobs.png, docs/wanderbit.gif, docs/sessions.gif, and docs/garden.gif. Needs clang++ and ffmpeg."""
 import io, math, pathlib, subprocess, sys
 from datetime import datetime
 from PIL import Image
@@ -33,13 +33,16 @@ def light(night, part):
 WEAR = s.WEEK[1]
 
 
+JOBS = "any",
+
+
 def film(night, part, *steps, ms=50, at=None):
     """Frames for steps of (mood, act, seconds) or (mood, act, seconds, sessions). at: a real time in Bangkok, instead of night and part."""
     air = s.sky(at) if at else light(night, part)
     steps = [(*step, 1)[:4] for step in steps]
     works = lambda m: m in ("work", "ask", "done", "fail")
     args = [f"{MOOD[m]}:{ACT.get(a, -1)}:{sec}:{n}:{SUBS if works(m) else 0}:{HOURS}:{int(a == 'cat')}" for m, a, sec, n in steps]
-    raw = subprocess.run([SIM, str(ms), s.sky_line(air).decode(), s.skin_line(WEAR).decode(), *args], stdout=subprocess.PIPE, check=True).stdout
+    raw = subprocess.run([SIM, str(ms), s.sky_line(air).decode(), s.skin_line(WEAR).decode(), s.job_line(JOBS).decode(), *args], stdout=subprocess.PIPE, check=True).stdout
     size, n, out = 320 * 140 * 3, 0, []
     h = ((18 if night else 6) + part * .12) % 24
     s.today = lambda: "29 Dec"
@@ -83,6 +86,12 @@ if __name__ == "__main__":
     air = light(0, 50), light(0, 97), light(1, 50)
     sheet([o(s.draw_list(ITEMS, ("green", ""), sel="b", air=air[0], info=INFO))]
           + [o(s.draw_thread(i, ITEMS, ("green", ""), a, info=INFO[i[3]])) for i, a in zip(ITEMS, air)], 4, R / "docs/threads.png")
+    jobs = []
+    for j in s.JOBS[1:]:
+        JOBS = j,
+        jobs.append(film(j in ("think", "lead"), 30, ("work", "calm", 8.6))[-1])
+    JOBS = "any",
+    sheet(jobs, 4, R / "docs/jobs.png")
     robots = []
     for wear in (*s.WEEK, *((h, "2F7F97") for h in ("santa", "party", "propeller", "lunar", "hearts", "flowers", "pumpkin", "krathong"))):
         WEAR = wear
@@ -95,4 +104,5 @@ if __name__ == "__main__":
     gif(film(0, 30, ("work", "calm", 2), ("work", "eureka", 3.2), ("done", "", 5), ("wait", "calm", 1), ("wait", "plant", 10.5))
         + film(1, 40, ("wait", "calm", 1), ("wait", "chase", 11), ("ask", "", 3), ("love", "", 2.5), ("sleep", "", 6)), R / "docs/wanderbit.gif")
     gif(film(0, 70, ("wait", "calm", 1), ("wait", "cat", 12), ("work", "", 6, 1)), R / "docs/garden.gif")
-    gif(film(0, 30, ("work", "calm", 4, 1), ("work", "calm", 9, 2), ("work", "", 7, 3)) + film(1, 45, ("work", "", 6, 4), ("work", "", 6, 6)), R / "docs/sessions.gif")
+    JOBS = "code", "run", "read", "draw", "web", "write"
+    gif(film(0, 30, ("work", "calm", 4, 1), ("work", "calm", 12, 2), ("work", "", 12, 3)) + film(1, 45, ("work", "", 12, 6)), R / "docs/sessions.gif")

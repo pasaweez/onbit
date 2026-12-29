@@ -6,8 +6,8 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 
 ## What it does
 
-- Types on a laptop while a thread runs in T3 Code. Now and then it sweats, drinks coffee, or has an idea.
-- Works in a different way for each number of sessions. One: it types. Two: it runs between two desks. Three: it juggles three windows. Four or more: it juggles on a ball, with one window for each session, up to six.
+- Does what your agent does, from its last tool calls: types for code, fills a page for documents, paints for pictures, reads a book, looks at a globe for the web, hits a button for commands, thinks, or leads its helpers with a megaphone. The pose changes only when the work changes.
+- Works in a different way for each number of sessions. One: it does that job. Two: it goes from one job to the other. Three or more: it does each job in turn for 9 seconds, and juggles one window for each session in between, up to six. With four or more, it juggles on a ball.
 - Jumps and plays a tune when an agent asks a question. It stops after 45 seconds.
 - Celebrates for 12 seconds when a job is done.
 - Finds something to do while a thread waits for you: ball, plant, book, skipping rope, dance, snack, butterfly, or a walk. An amber mark stays on the screen, and sometimes the robot knocks on the glass.
@@ -35,6 +35,8 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 ![Twelve screens by day and by night](docs/moods.png)
 
 ![The list of threads, and the pages of three threads](docs/threads.png)
+
+![Eight jobs: code, documents, pictures, reading, the web, commands, thinking, and leading helpers](docs/jobs.png)
 
 ![Fifteen hats: seven for the week and eight for feasts](docs/outfits.png)
 
@@ -106,6 +108,7 @@ You do not need a board. `tools/film.py` runs the same `scene.h` on a Mac and dr
 - The limits come from an address that Anthropic does not document, so it can change.
 - It only sees threads on the Mac it is plugged in to.
 - The sentence about a thread is its last line that starts with `EN:`. Without one, it is the start of the last reply. To get one, tell your agents to end each reply with `EN: <one sentence>`.
+- The job is a guess. It comes from the names of the tools and files, and from the first word of the description of a command, in English. The rules are `step()` and `job()` in `mac/status.py`.
 - A question counts only when it is the last line of the reply.
 
 ## Next

@@ -28,11 +28,11 @@ for night in (0, 1):
         srv = ("red", "inlay") if m == "fail" else ("green", "")
         items = [] if m == "idle" else film.ITEMS
         head, foot = s.draw_head(items, srv, film.light(night, 40)), s.draw_foot(s.speech(m, srv, film.ITEMS[1][1]), 1, film.SUBS, film.HOURS, film.USED, film.light(night, 40))
-        ans = [s.say(port, v) for v in (s.sky_line(film.light(night, 40)), s.skin_line((s.HATS[len(out) + 1], "9A6BE0")), s.image(0, head), s.image(178, foot), b"LOAD 1 %d\n" % film.SUBS, b"GROW %d\n" % (film.HOURS * 10), f"MOOD {m}\n".encode())]
+        ans = [s.say(port, v) for v in (s.sky_line(film.light(night, 40)), s.skin_line((s.HATS[len(out) + 1], "9A6BE0")), s.job_line([s.JOBS[1 + len(out) % 8]]), s.image(0, head), s.image(178, foot), b"LOAD 1 %d\n" % film.SUBS, b"GROW %d\n" % (film.HOURS * 10), f"MOOD {m}\n".encode())]
         time.sleep(2.2)
         im, ms = shot(night)
         print(night, m, ans, f"{ms} ms a frame")
-        assert ans == ["OK"] * 7
+        assert ans == ["OK"] * 8
         out.append(im)
 sheet = Image.new("RGB", (7 * 325, 2 * 145))
 for n, im in enumerate(out):
