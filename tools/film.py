@@ -2,7 +2,7 @@
 
   uv run --with pyserial --with pillow --with psutil --with pyobjc-framework-Cocoa --with pyobjc-framework-CoreText --no-project python tools/film.py
 
-Writes docs/moods.png, docs/day.png, docs/outfits.png, docs/threads.png, docs/jobs.png, docs/wanderbit.gif, docs/sessions.gif, and docs/garden.gif. Needs clang++ and ffmpeg."""
+Writes docs/moods.png, docs/day.png, docs/outfits.png, docs/dressing.png, docs/threads.png, docs/jobs.png, docs/wanderbit.gif, docs/sessions.gif, and docs/garden.gif. Needs clang++ and ffmpeg."""
 import io, math, pathlib, subprocess, sys
 from datetime import datetime
 from PIL import Image
@@ -13,7 +13,7 @@ OUT = R / "scratch/film"
 OUT.mkdir(parents=True, exist_ok=True)
 SIM = OUT / "sim"
 subprocess.run(["clang++", "-std=c++17", "-O2", "-I", R / "tools/sim", R / "tools/sim/sim.cpp", "-o", SIM], check=True)
-MOOD = {m: n for n, m in enumerate("off idle work ask wait done fail sleep love dizzy".split())}
+MOOD = {m: n for n, m in enumerate("off idle work ask wait done fail sleep dress love dizzy".split())}
 ACT = {a: n for n, a in enumerate("calm stroll ball plant book rope dance snack chase stretch knock sweat think frenzy eureka sip".split())}
 ITEMS = [("running", "Operation Paper Boat: demo", 60, "a", "running", None), ("ask", "Operation Tall Ladder: demo", 60, "b", "completed", "t"),
          ("seen", "Operation Slow River: demo", 9999, "c", "completed", "t")]
@@ -101,6 +101,16 @@ if __name__ == "__main__":
     for n, i in enumerate(robots):
         im.paste(i, (n % 5 * 150, n // 5 * 144))
     im.resize((im.width * 2, im.height * 2), 0).save(R / "docs/outfits.png", optimize=True)
+    rooms = []
+    for night, room in ((0, ("auto", s.WEEK[1][1])), (0, ("frog", "F4F4F4")), (0, ("santa", "4B5563")), (0, ("headphones", "9A5B33")),
+                        (1, ("plain", "4B5563")), (1, ("wizard", "F4F4F4")), (1, ("beanie", "9A5B33")), (1, ("helmet", "4B5563"))):
+        day = datetime(2026, 12, 29)
+        WEAR = s.wears(room, day)
+        im = film(night, 40, ("dress", "", 1.2))[-1]
+        im.paste(Image.open(io.BytesIO(s.draw_room(room, light(night, 40), day))).convert("RGB"), (0, 178))
+        rooms.append(im)
+    WEAR = s.WEEK[1]
+    sheet(rooms, 4, R / "docs/dressing.png")
     gif(film(0, 30, ("work", "calm", 2), ("work", "eureka", 3.2), ("done", "", 5), ("wait", "calm", 1), ("wait", "plant", 10.5))
         + film(1, 40, ("wait", "calm", 1), ("wait", "chase", 11), ("ask", "", 3), ("love", "", 2.5), ("sleep", "", 6)), R / "docs/wanderbit.gif")
     gif(film(0, 70, ("wait", "calm", 1), ("wait", "cat", 12), ("work", "", 6, 1)), R / "docs/garden.gif")

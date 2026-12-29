@@ -7,7 +7,7 @@
 // "DIM 1" turns the light down and "DIM 0" turns it up. With no data for 15 minutes the board does it alone.
 // "SHOT" sends the mascot picture back: "SHOT <bytes> <ms to draw a frame> <brightness>\n" + 4-bit pixels.
 // "SND ask 180" and "SND done 180" play a tune at that volume (0 to 255).
-// Sends "BTN A", "BTN B" or "BTN C" on a press, "BTN M" when B is held.
+// Sends "BTN A", "BTN B" or "BTN C" on a press, "BTN M" when B is held, "BTN H" when A is held on the robot screen.
 // Replies "OK" or "ERR <why>". With no message for 30 s it says so, so an old
 // green screen can never pass for a live one.
 #include <M5Unified.h>
@@ -111,8 +111,12 @@ static void image(size_t len, uint32_t crc, int y) {
 
 void loop() {
   M5.update();
-  if (M5.BtnA.wasPressed()) Serial.println("BTN A");
-  if (M5.BtnB.wasClicked()) { Serial.println("BTN B"); react(LOVE, 2500); }
+  // On the robot screen A can be held, so a press counts when it ends. In a list, a thread, and the room it counts at once.
+  static bool slowA;
+  if (M5.BtnA.wasPressed() && !(slowA = mood != OFF && mood != DRESS)) Serial.println("BTN A");
+  if (slowA && M5.BtnA.wasClicked()) Serial.println("BTN A");
+  if (slowA && M5.BtnA.wasHold()) Serial.println("BTN H");
+  if (M5.BtnB.wasClicked()) { Serial.println("BTN B"); if (mood != DRESS) react(LOVE, 2500); }
   if (M5.BtnB.wasHold()) Serial.println("BTN M");
   if (tune && !M5.Speaker.isPlaying()) stopTune();
   if (M5.BtnC.wasPressed()) Serial.println("BTN C");
@@ -131,9 +135,10 @@ void loop() {
     else if (line.startsWith("SKIN ")) Serial.println(setSkin(line.c_str()) ? "OK" : "ERR skin");
     else if (line.startsWith("MOOD ")) {
       Mood m = OFF;
-      for (int i = 0; i < 8; i++) if (line.substring(5) == MOODS[i]) m = (Mood)i;
+      for (int i = 0; i < 9; i++) if (line.substring(5) == MOODS[i]) m = (Mood)i;
       if (m != mood) moodAt = millis();
       mood = stale ? OFF : m;
+      if (mood == DRESS) local = OFF;  // an old pet does not play in the room
       Serial.println(stale && m != OFF ? "ERR stale" : "OK");  // "off" comes before the list, so it is always fine
     }
     else if (sscanf(line.c_str(), "LOAD %u %u", &len, &y) == 2) { load = min(len, 99u); subs = min(y, 99u); Serial.println("OK"); }
