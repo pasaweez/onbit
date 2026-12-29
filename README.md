@@ -21,6 +21,7 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 - Shows one large robot for each session that works now, and one small robot for each subagent. When they do not fit, it shows a number.
 - Shows the time and the date.
 - Shows one icon for each thread that waits for you.
+- Opens a thread, without the chat: how full its context is, when it last worked, and one sentence about it. The ring is full where Claude Code compacts the chat. It is yellow from 75% and red from 90%.
 - Counts agent hours. This is the man-hour for agents: two agents that work for one hour at the same time are 2 agent hours. Sessions and subagents both count, from midnight. A session that waits for its subagent counts too.
 - Shows the tokens you used today, and about what they would cost at API prices.
 - Shows a thin bar along the bottom edge, like a health bar in a game, with one part for each Claude account on your [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) hub: how much of the plan is left. It counts the 5-hour or the weekly limit, whichever has less. It turns amber, then red, when a plan is nearly used up. A larger plan can have a longer part, because 50% of a large plan is more than 80% of a small one.
@@ -32,6 +33,8 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 ![A cat visits, then work starts and three helpers carry boxes](docs/garden.gif)
 
 ![Twelve screens by day and by night](docs/moods.png)
+
+![The list of threads, and the pages of three threads](docs/threads.png)
 
 ![Fifteen hats: seven for the week and eight for feasts](docs/outfits.png)
 
@@ -53,12 +56,14 @@ The pictures show example threads and numbers.
 | Bar at the bottom | What is left of each Claude plan. Amber: 50% or less. Red: 20% or less. Dark: used. Grey: the number is more than 15 minutes old |
 | Coin | About what the tokens would cost at API prices, in US dollars |
 
-| Button | Robot screen | Thread list |
-|---|---|---|
-| A | Open the list | Scroll up |
-| B | Pet the robot | Go back |
-| C | Open the list | Scroll down |
-| Hold B | Sound on or off | Sound on or off |
+| Button | Robot screen | Thread list | One thread |
+|---|---|---|---|
+| A | Open the list | Up. From the first thread: back to the robot | The thread before |
+| B | Pet the robot | Open the thread | Back to the list |
+| C | Open the list | Down | The next thread |
+| Hold B | Sound on or off | Sound on or off | Sound on or off |
+
+The robot comes back by itself after 30 seconds in the list, or 90 seconds in a thread.
 
 Shake the board to make the robot dizzy.
 
@@ -100,6 +105,7 @@ You do not need a board. `tools/film.py` runs the same `scene.h` on a Mac and dr
 - The bar needs the address of a CLIProxyAPI hub in `~/.config/wanderbit/hub-url`, and `CLIPROXY_MGMT_KEY=...` in `~/.config/home-server/cliproxy.env` (`HUB_KEY` in `mac/status.py`). Without them there is no bar. To set the order, write one line for each account in `~/.config/wanderbit/accounts`: the email, and `big` for a large plan, such as `me@example.com big`. The order of the lines is the order on the screen. This is an admin key: the script sends it only to the hub, every 5 minutes, and never to the log or the board. Set the file to mode `600`. macOS can block a script under launchd from an address on your local network (`No route to host`). A Tailscale address works, and it encrypts the key on the way.
 - The limits come from an address that Anthropic does not document, so it can change.
 - It only sees threads on the Mac it is plugged in to.
+- The sentence about a thread is its last line that starts with `EN:`. Without one, it is the start of the last reply. To get one, tell your agents to end each reply with `EN: <one sentence>`.
 - A question counts only when it is the last line of the reply.
 
 ## Next
