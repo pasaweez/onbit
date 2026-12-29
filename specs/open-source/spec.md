@@ -118,12 +118,12 @@ Not chosen: the [Codex pet format](https://github.com/openai/skills/blob/main/sk
 
 | Today | In the release |
 |---|---|
-| `SITES`: the author's websites | Empty |
+| Done: the author's websites | A file in `~/.config/onbit` |
 | `PLACE`: Bangkok | From the time zone, or typed |
-| Hub key in the author's own config file | Keychain |
+| Hub key in a file in `~/.config/onbit` | Keychain |
 | The summary comes from an `EN:` line | Keep as an option. The default is the start of the last reply |
 | Hats for Thai days and feasts | A list that the user can turn off |
-| "FRIDAY" on the start screen | "OnBit" |
+| Done: "FRIDAY" on the start screen | "OnBit" |
 | The first `/dev/cu.usbserial-*` | Ask the port "is this an OnBit?" first. It can be another device |
 
 ## Folders
@@ -155,11 +155,11 @@ Each step ends with something to try on the author's board.
 
 ## Before the repo is public
 
-A check on 2026-12-29 covered the text of all commits, the pull request text, and the first scene of the 25 old versions of `moods.png`.
+A check on 2026-12-29 covered the text of all commits, the pull request text, and all old pictures and clips, by eye. gitleaks found nothing in 74 commits.
 
 - We found no keys, no email addresses of people, and no account names. Old pictures show the letters A, B, and C.
 - The history does show the author's website addresses and the name of a config folder.
-- Not checked: old GIF files frame by frame.
+- We looked at one frame for each 8 seconds of the old clips.
 
 Run a secret scanner on the full history just before the change. Going public is the owner's decision.
 
