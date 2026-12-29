@@ -911,7 +911,6 @@ def dress_run():
             if not self.steps:
                 raise Stop
             button, then = self.steps.pop(0)
-            seen[len(sent)] = then
             if then == "ask":
                 items.append(("ask", "Operation Big Cat: x", 1, "a", "completed", "t"))
             seen["error"] = "no table" if then == "error" else seen.get("error") if then is None else None
@@ -942,8 +941,7 @@ def dress_run():
     assert first == today_ and worn[-1] == "SKIN 0 " + saved.split()[1], worn  # after the timeout: the saved outfit again
     assert any(w.startswith(f"SKIN {HATS.index('cap')} ") for w in worn), worn  # the second visit tried the next hat
     assert "MOOD dress" in moods and b"SND ask %d\n" % VOLUME in sent and b"LOAD 0 0\n" in sent, moods
-    second = len(moods) - 1 - moods[::-1].index("MOOD dress")
-    assert moods[second + 1:] and moods[-1] != "MOOD dress", moods
+    assert moods[:5] == ["MOOD idle", "MOOD dress", "MOOD idle", "MOOD dress", "MOOD ask"], moods  # a question or a read error does not close the room, the timeout does
 
 
 def test():
