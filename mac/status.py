@@ -438,11 +438,12 @@ def header(p, items, srv, muted=False, load=()):
     end = 230
     for name, level in heavy(load)[::-1]:  # from the right to the left
         end -= 2 * len(ICONS[name][0])
-        p.icon(name, end, 28, "text", level)
+        p.icon(name, end, 22, "text", level)
         end -= 8
     site = [("site", "red" if srv[0] == "red" else "grey")] * (srv[0] != "green")
     p.row(site + [(kind if kind != "seen" else "ask", KIND[kind]) for kind, *_ in items if kind != "running"] + [("mute", "dim")] * muted, 10, 28, end)
-    p.text(clock(), 236, 28, 74, BIG, "text", "right")
+    p.text(clock(), 236, 22, 74, BIG, "text", "right")
+    p.text(today(), 210, 36, 100, SMALL, "text", "right")
 
 
 def draw_list(items, srv, error=None, top=0, air=DAYLIGHT, muted=False, load=()):
@@ -475,13 +476,10 @@ def draw_foot(news, busy, subs, hours, used, air=DAYLIGHT, plans=(), old=False):
     plans: from plan_order(). old: that number is not fresh."""
     p = Page(62, air, "ground")
     p.bar(plans, old)
-    if not news:
-        date = p.width(today(), BIG)
-        p.text(today(), 310 - date, 24, date + 2, BIG, "text")
     if news:
         p.icon(news[0], 12, 26, "w")
         p.text(news[1], 40, 26, 268, BIG, "text")
-    elif 24 * busy + 18 * subs <= 292 - date:
+    elif 24 * busy + 18 * subs <= 296:
         p.row([("session", "text")] * busy + [("subagent", "text")] * subs, 12, 24, 308)
     else:  # too many to draw one by one
         x = 12

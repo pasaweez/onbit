@@ -17,7 +17,7 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 - Sends out one small helper with a box for each subagent, up to six.
 - Gets a visit from a cat now and then, when nothing works.
 - Shows one large robot for each session that works now, and one small robot for each subagent. When they do not fit, it shows a number.
-- Shows the date and the time. News takes the place of the date for a moment.
+- Shows the time and the date.
 - Shows one icon for each thread that waits for you.
 - Counts agent hours. This is the man-hour for agents: two agents that work for one hour at the same time are 2 agent hours. Sessions and subagents both count, from midnight. A session that waits for its subagent counts too.
 - Shows the tokens you used today, and about what they would cost at API prices.
