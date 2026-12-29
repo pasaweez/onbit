@@ -120,6 +120,6 @@ The plan for a work timer, meditation, computer load, wireless use, and a small 
 - The two tunes and the rule that finds a question come from [tiny-pal](https://github.com/pengpal/tiny-pal), MIT, Copyright (c) 2026 pengpal.
 - The blink and gaze timing follows [m5stack-avatar](https://github.com/stack-chan/m5stack-avatar), MIT, Copyright (c) Shinya Ishikawa.
 - Ideas, with no code or art taken: the garden from [Rusty's Retirement](https://store.steampowered.com/app/2666510/Rustys_Retirement/) and [AgentPet](https://github.com/ntd4996/agentpet), a motion of its own for subagents from [clawd-on-desk](https://github.com/rullerzhou-afk/clawd-on-desk), and the visitor from Neko Atsume.
-- The font is [Tiny5](https://fonts.google.com/specimen/Tiny5), SIL Open Font License 1.1. The license is in `mac/fonts/`.
+- The font is [Jersey 20](https://fonts.google.com/specimen/Jersey+20), SIL Open Font License 1.1. The license is in `mac/fonts/`.
 
 MIT license.
