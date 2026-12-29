@@ -291,8 +291,8 @@ NOON = (25, 1, "CFE9F3 5FA777 4A8C61 A9D3BF FFFFFF")
 MORNING = NIGHT, BLUE, (-1, .6, "F0A3A6 57785F 446350 C08AA0 FFE0DC"), (5, .85, "FBD0B4 74A070 5A8659 DDB9A8 FFF4EA"), (12, .95, "E8E6DC 68A674 508B5F C4CDB8 FFFFFF"), NOON
 EVENING = NIGHT, BLUE, (-1, .6, "EE9A78 5A7355 445E48 B9708A FFD9C0"), (5, .85, "F8BC7E 7C9C60 607F50 DBA47C FFF0DC"), (12, .95, "F3DDB2 70A56C 548A5B CFC79F FFFAF0"), NOON
 USAGE = pathlib.Path.home() / ".t3/userdata/usage-summary-cache-v1.json"
-HUB = pathlib.Path.home() / ".config/wanderbit/hub-url"  # one line, the address of the CLIProxyAPI hub
-ACCOUNTS = pathlib.Path.home() / ".config/wanderbit/accounts"  # one email in a line, and "big" after it for a large plan
+HUB = pathlib.Path.home() / ".config/onbit/hub-url"  # one line, the address of the CLIProxyAPI hub
+ACCOUNTS = pathlib.Path.home() / ".config/onbit/accounts"  # one email in a line, and "big" after it for a large plan
 HUB_KEY = pathlib.Path.home() / ".config/home-server/cliproxy.env"  # has CLIPROXY_MGMT_KEY=...
 
 
@@ -352,7 +352,7 @@ def skin(day):
 
 
 # The dressing room. A choice is (hat, color), or None for Auto: the hat of the day, as skin() says.
-OUTFIT = pathlib.Path.home() / ".config/wanderbit/outfit"  # one line, such as "frog FF7FB0". Without it: Auto
+OUTFIT = pathlib.Path.home() / ".config/onbit/outfit"  # one line, such as "frog FF7FB0". Without it: Auto
 PICKS = [c for _, c in WEEK] + ["F4F4F4", "9A5B33", "4B5563"]  # the day colors, then white, brown, and slate
 
 

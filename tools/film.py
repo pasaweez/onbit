@@ -2,7 +2,7 @@
 
   uv run --with pyserial --with pillow --with psutil --with pyobjc-framework-Cocoa --with pyobjc-framework-CoreText --no-project python tools/film.py
 
-Writes docs/moods.png, docs/day.png, docs/outfits.png, docs/dressing.png, docs/threads.png, docs/jobs.png, docs/wanderbit.gif, docs/sessions.gif, and docs/garden.gif. Needs clang++ and ffmpeg."""
+Writes docs/moods.png, docs/day.png, docs/outfits.png, docs/dressing.png, docs/threads.png, docs/jobs.png, docs/onbit.gif, docs/sessions.gif, and docs/garden.gif. Needs clang++ and ffmpeg."""
 import io, math, pathlib, subprocess, sys
 from datetime import datetime
 from PIL import Image
@@ -112,7 +112,7 @@ if __name__ == "__main__":
     WEAR = s.WEEK[1]
     sheet(rooms, 4, R / "docs/dressing.png")
     gif(film(0, 30, ("work", "calm", 2), ("work", "eureka", 3.2), ("done", "", 5), ("wait", "calm", 1), ("wait", "plant", 10.5))
-        + film(1, 40, ("wait", "calm", 1), ("wait", "chase", 11), ("ask", "", 3), ("love", "", 2.5), ("sleep", "", 6)), R / "docs/wanderbit.gif")
+        + film(1, 40, ("wait", "calm", 1), ("wait", "chase", 11), ("ask", "", 3), ("love", "", 2.5), ("sleep", "", 6)), R / "docs/onbit.gif")
     gif(film(0, 70, ("wait", "calm", 1), ("wait", "cat", 12), ("work", "", 6, 1)), R / "docs/garden.gif")
     JOBS = "code", "run", "read", "draw", "web", "write"
     gif(film(0, 30, ("work", "calm", 4, 1), ("work", "calm", 12, 2), ("work", "", 12, 3)) + film(1, 45, ("work", "", 12, 6)), R / "docs/sessions.gif")

@@ -1,6 +1,6 @@
-# Wanderbit for everyone
+# OnBit for everyone
 
-Status: proposed, 2026-12-29. The owner chose a desktop app for macOS only. The product gets a new name, not chosen yet, because people hear "Wonderbit".
+Status: proposed, 2026-12-29. The owner chose a desktop app for macOS only. The owner chose the name OnBit. The old name was Wanderbit, and people heard "Wonderbit".
 
 ## The goal
 
@@ -8,7 +8,7 @@ A person with the right board downloads a release, plugs the board in, and sees 
 
 - **Sources:** T3 Code and plain Claude Code. Codex comes when someone asks, because the author cannot test it.
 - **Plan quota:** read from the hub that T3 Code knows, or from a hub address that the user types.
-- **Mascot:** the user describes it, and their own AI makes it. Wanderbit pays for no AI.
+- **Mascot:** the user describes it, and their own AI makes it. OnBit pays for no AI.
 - **Mac side:** a desktop app with an icon in the menu bar. It guides the user through each permission. macOS only.
 - **Later:** the mascot lives on the Mac screen when there is no board. With a board, it can run off the screen and onto the board.
 
@@ -35,7 +35,7 @@ A person with the right board downloads a release, plugs the board in, and sees 
 - The layout is fixed at 320x240 with three buttons.
 - Each kind of board needs its own screen driver, and we can test only the boards that we own.
 - The firmware ran on one board only, the M5Stack Gray. We did not find the Gray in the M5Stack shop search.
-- The nearest board on sale is the **M5Stack Basic V2.7**, 39.90 USD on 2026-12-29. It has the same screen size and buttons. Nobody has tried Wanderbit on it.
+- The nearest board on sale is the **M5Stack Basic V2.7**, 39.90 USD on 2026-12-29. It has the same screen size and buttons. Nobody has tried OnBit on it.
 
 So v1 says: M5Stack Gray, tested; M5Stack Basic V2.7, wanted, needs one tester. Other boards come from people who own them.
 
@@ -121,8 +121,8 @@ Not chosen: the [Codex pet format](https://github.com/openai/skills/blob/main/sk
 | Hub key in the author's own config file | Keychain |
 | The summary comes from an `EN:` line | Keep as an option. The default is the start of the last reply |
 | Hats for Thai days and feasts | A list that the user can turn off |
-| "FRIDAY" on the start screen | "Wanderbit" |
-| The first `/dev/cu.usbserial-*` | Ask the port "is this a Wanderbit?" first. It can be another device |
+| "FRIDAY" on the start screen | "OnBit" |
+| The first `/dev/cu.usbserial-*` | Ask the port "is this an OnBit?" first. It can be another device |
 
 ## Folders
 
