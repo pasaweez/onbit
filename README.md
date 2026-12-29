@@ -73,7 +73,7 @@ Shake the board to make the robot dizzy.
 
 `mac/status.py` reads the T3 Code database on the same Mac, read-only. It draws the text as small PNG pictures, because macOS sets the marks of a Thai title correctly, and sends them over USB with the name of a mood. The board draws and moves the robot itself, about 30 times a second.
 
-The scene is pixel art on a grid of 160x70 dots. Each dot is 2x2 pixels on the screen, and there are 16 colors at a time. Five of them follow the height of the sun, and change about every two minutes at dawn and dusk. The robot stretches in whole dots, so the grid holds while it moves. The text is a pixel font on the same grid. A Thai title uses a macOS font.
+The scene is pixel art on a grid of 160x70 dots. Each dot is 2x2 pixels on the screen, and there are 16 colors at a time. Five of them follow the height of the sun, and change about every two minutes at dawn and dusk. The robot stretches in whole dots, so the grid holds while it moves. The text is a pixel font with finer dots, so it is easy to read. A Thai title uses a macOS font.
 
 Every mood in `firmware/src/scene.h` sets a target pose, and the drawn pose follows it. The height is a spring. That is why the robot squashes, stretches, and folds its laptop before it celebrates.
 
@@ -120,6 +120,6 @@ The plan for a work timer, meditation, computer load, wireless use, and a small 
 - The two tunes and the rule that finds a question come from [tiny-pal](https://github.com/pengpal/tiny-pal), MIT, Copyright (c) 2026 pengpal.
 - The blink and gaze timing follows [m5stack-avatar](https://github.com/stack-chan/m5stack-avatar), MIT, Copyright (c) Shinya Ishikawa.
 - Ideas, with no code or art taken: the garden from [Rusty's Retirement](https://store.steampowered.com/app/2666510/Rustys_Retirement/) and [AgentPet](https://github.com/ntd4996/agentpet), a motion of its own for subagents from [clawd-on-desk](https://github.com/rullerzhou-afk/clawd-on-desk), and the visitor from Neko Atsume.
-- The font is [Tiny5](https://fonts.google.com/specimen/Tiny5), SIL Open Font License 1.1. The license is in `mac/fonts/`.
+- The font is [Jersey 20](https://fonts.google.com/specimen/Jersey+20), SIL Open Font License 1.1. The license is in `mac/fonts/`.
 
 MIT license.

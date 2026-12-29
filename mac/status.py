@@ -453,7 +453,7 @@ def move(view, tid, button, tids):
 
 
 FONTS = pathlib.Path(__file__).parent / "fonts"
-BIG, SMALL, OTHER = ("Tiny5-Regular", 32), ("Tiny5-Regular", 16), ("Thonburi", 21)  # a dot is 4x4 or 2x2 pixels, on the grid of the scene
+BIG, OTHER = ("Jersey20-Regular", 34), ("Thonburi", 21)  # at 34 one dot of the font is one pixel, and a capital letter is 20 dots high
 
 
 class Page:
@@ -468,7 +468,7 @@ class Page:
             import CoreText
             for f in FONTS.glob("*.ttf"):
                 CoreText.CTFontManagerRegisterFontsForURL(A.NSURL.fileURLWithPath_(str(f.resolve())), CoreText.kCTFontManagerScopeProcess, None)
-            Page.fonts = {f: A.NSFont.fontWithName_size_(*f) for f in (BIG, SMALL, OTHER)}
+            Page.fonts = {f: A.NSFont.fontWithName_size_(*f) for f in (BIG, OTHER)}
             assert all(Page.fonts.values()), f"no fonts in {FONTS}"
         self.rep = A.NSBitmapImageRep.alloc().initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(
             None, w, h, 8, 4, True, False, A.NSDeviceRGBColorSpace, 0, 0)
@@ -539,8 +539,9 @@ class Page:
         for n, (name, c) in enumerate(icons):
             left = len(icons) - n
             wide = 2 * len(ICONS[name][0])
-            if x + wide > end - (30 if left > 1 else 0):
-                return self.text(f"+{left}", x, base, 40, SMALL, "text")
+            rest = sum(2 * len(ICONS[i][0]) + 4 for i, _ in icons[n:]) - 4
+            if x + rest > end and x + wide + 4 > end - 48:  # "+88" is 48 wide
+                return self.text(f"+{left}", x, base, 48, BIG, "text")
             x += self.icon(name, x, base, c) + 4
 
     def text(self, s, x, base, w, font, c, align="left"):
@@ -606,7 +607,8 @@ def draw_list(items, srv, error=None, sel=None, air=DAYLIGHT, muted=False, load=
     if error:
         p.icon("failed", 12, 76, "red")
         p.text("T3 Code", 36, 78, 270, BIG, "text")
-        p.text(error, 36, 96, 270, SMALL, "dim")
+        for n, line in enumerate(p.wrap(error, 270, 4)):
+            p.text(line, 36, 108 + 26 * n, 270, BIG, "dim")
     at = next((n for n, i in enumerate(items) if i[3] == sel), 0)
     top = at // ROWS * ROWS
     for n, (kind, title, _, tid, *_) in enumerate(items[top:top + ROWS]):
@@ -637,7 +639,7 @@ def draw_thread(item, items, srv, air=DAYLIGHT, muted=False, load=(), info=(0, 0
         p.text(f"{amount(used)} / {amount(limit)}", 114, 112, 198, BIG, "text")
     p.text("working" if kind == "running" else "now" if age < 60 else f"{ago(age)} ago", 114, 142, 198, BIG, "dim")
     for n, line in enumerate(p.wrap(said, 296, 3)):
-        p.text(line, 14, 182 + 25 * n, 298, BIG, "text")
+        p.text(line, 14, 181 + 26 * n, 298, BIG, "text")
     return p.png()
 
 
@@ -653,8 +655,8 @@ def draw_foot(news, busy, subs, hours, used, air=DAYLIGHT, plans=(), old=False):
     p = Page(62, air, "ground")
     p.bar(plans, old)
     if news:
-        p.icon(news[0], 12, 26, "w")
-        p.text(news[1], 40, 26, 268, BIG, "text")
+        p.icon(news[0], 12, 24, "w")
+        p.text(news[1], 40, 24, 268, BIG, "text")
     elif 24 * busy + 18 * subs <= 296:
         p.row([("session", "text")] * busy + [("subagent", "text")] * subs, 12, 24, 308)
     else:  # too many to draw one by one
