@@ -42,6 +42,10 @@ The M5Stack Gray cannot do this. It has no microphone and no shaking. The **M5St
 
 So the second board of version 1 should be the Core2, not the Basic. The Basic is a dead end for this vision. Nobody has tried OnBit on a Core2 yet. Battery time is not measured. At 54 x 54 x 16.5 mm, it is more a thing for a bag than for a key ring.
 
+### Our own board, later
+
+The owner can design a circuit board and print a case. That can make OnBit small enough for a key ring. First carry a Core2: it shows which parts people use, before we pay for a board. The design files of the board and the case will be open, like the code.
+
 ## Rules for a thing that can give orders
 
 - **It can be lost.** The Mac can remove it at once. It keeps no keys of other services.
