@@ -1,6 +1,6 @@
 # Wanderbit for everyone
 
-Status: proposed, 2026-12-29. Nothing here is built. The owner has not chosen the scope yet.
+Status: proposed, 2026-12-29. The owner chose a desktop app for macOS only. The product gets a new name, not chosen yet, because people hear "Wonderbit".
 
 ## The goal
 
@@ -9,7 +9,8 @@ A person with the right board downloads a release, plugs the board in, and sees 
 - **Sources:** T3 Code and plain Claude Code. Codex comes when someone asks, because the author cannot test it.
 - **Plan quota:** read from the hub that T3 Code knows, or from a hub address that the user types.
 - **Mascot:** the user describes it, and their own AI makes it. Wanderbit pays for no AI.
-- **Mac side:** an icon in the menu bar, not a terminal.
+- **Mac side:** a desktop app with an icon in the menu bar. It guides the user through each permission. macOS only.
+- **Later:** the mascot lives on the Mac screen when there is no board. With a board, it can run off the screen and onto the board.
 
 ## Is it possible?
 
@@ -23,8 +24,10 @@ A person with the right board downloads a release, plugs the board in, and sees 
 | Plan quota without a hub | **Not proven** | The docs say the status line gets `rate_limits` on Pro, Max, and Ultra. Our test got none, but it ran through a proxy |
 | A mascot from one sentence | **Proven on the simulator** | [The spike](../../spikes/mascot-pack/README.md): three wishes, three usable mascots |
 | The same mascot on the board | **Likely** | It needs a new command, a place to save the file, and more colors |
-| Menu bar icon | **Likely** | `status.py` already uses PyObjC, which can make one. Not tried |
-| One app file to download | **Not tested** | Packing Python and PyObjC into an app |
+| A Mac app with a menu bar icon | **Proven** | [The spike](../../spikes/desktop-app/README.md): a Swift app of 124 KB |
+| The mascot walks on the Mac screen | **Proven** | The same spike. It uses the drawing code of the board, and needed no permission |
+| It runs from the Mac screen to the board | **Half proven** | It leaves the Mac screen and comes back. The board side is not built |
+| Opening the app on another Mac | **Not tested** | It has no Apple certificate |
 | Any ESP32 with any screen | **No, not in v1** | See below |
 
 ### Why not any ESP32
@@ -53,16 +56,29 @@ Take no code or art from Clawdmeter.
 
 ## Decisions to make
 
-### 1. The Mac app: keep Python, add a menu bar icon
+### 1. The Mac app: Swift
 
-| | Python and PyObjC | Tauri |
+| | Swift | Python with an icon | Tauri |
+|---|---|---|---|
+| Work | Write `status.py` again, about 1,100 lines with its tests | Least | Write it again, in two languages |
+| Mascot on the screen | Uses `scene.h` as it is | Needs a bridge to `scene.h` | Needs a bridge or a web version |
+| Permissions and start at login | Direct | Through PyObjC | Through plugins |
+| Windows | No | No | Possible |
+
+Proposal: Swift. We first proposed Python, because it was the least work. The owner then chose macOS only, a guided setup, and a mascot on the screen later. For these three, Swift fits best. `status.py` draws its text with AppKit already, so that part moves over with few changes.
+
+`status.py` stays on the author's desk until the app does the same work.
+
+### What the setup window asks
+
+| Step | When | Why |
 |---|---|---|
-| Work | Add an icon and a small window to `status.py` | Write 1,100 lines again |
-| Tests | Keep them | Write them again |
-| Windows and Linux | No. The text is drawn by macOS | Possible |
-| Download size | Larger | Smaller |
+| Open Anyway | First start, if the app has no certificate | macOS blocks unknown apps |
+| Allow the accessory | A board is plugged in | macOS asks before it uses a new USB device |
+| Hub key | Only for plan quota | Saved in the Keychain |
+| Start at login | The user turns it on | The mascot is there each morning |
 
-Proposal: Python for v1, on the Mac only. Change to Tauri when people ask for Windows.
+The app should not ask for Accessibility or Screen Recording. The spike needed neither.
 
 There is no Apple signing certificate on this Mac. Without one, a user must click Open Anyway in System Settings the first time. Clawdmeter and claude-buddy ship like this too.
 
@@ -111,26 +127,29 @@ Not chosen: the [Codex pet format](https://github.com/openai/skills/blob/main/sk
 ## Folders
 
 ```text
-app/                 the Mac side (now mac/)
-  sources/           t3.py, claude_code.py
-  quota.py  draw.py  board.py  menu.py  settings.py
+app/                 the Mac app, in Swift
+  Sources/           T3 Code, Claude Code
+  Board/             USB, flashing, sending pictures and packs
+  Screens/           menu, setup, mascot, settings
+scene/               scene.h, used by the board, the app, and the tools
 firmware/            the board side
 mascots/             packs that come with it, and PROMPT.md
 tools/               simulator, pictures, backup
 docs/  specs/  spikes/
 ```
 
-Split `status.py` only when a step below touches that part.
+One mascot, one drawing code. A new pose then works on the board and on the Mac screen.
 
 ## Steps
 
 Each step ends with something to try on the author's board.
 
-1. **Settings and Claude Code.** A settings file, the two sources, and the port check. Try: turn T3 Code off and see a terminal session.
-2. **Your mascot.** The pack command on the board, the prompt, the check, and the preview. Try: make one and see it on the desk. Measure the frame time.
-3. **Menu bar.** An icon with status, settings, mascot, and start at login. Try: use it for a day with no terminal.
-4. **Release.** The app file, the firmware file, and a button that flashes the board. It warns first, because flashing replaces what is on the board. Try: install on a second Mac from the release only.
+1. **The app with your sessions.** Menu bar icon, setup window, T3 Code, and Claude Code. The list of sessions is in the menu. Try: turn T3 Code off and see a terminal session.
+2. **The board.** The app does what `status.py` does today, checks that the port is really our board, and can flash it. It warns first, because flashing replaces what is on the board. Try: stop `status.py` and use only the app for a day.
+3. **Your mascot.** The prompt, the check, the preview, and the pack command on the board. Try: make one and see it on the desk. Measure the frame time.
+4. **Release.** One app file with the firmware in it. Try: install on a second Mac from the release only.
 5. **Public.** See below.
+6. **Later: on the Mac screen.** The mascot walks on the screen without a board, and runs over to the board when there is one. Only one of the two screens shows it at a time.
 
 ## Before the repo is public
 
