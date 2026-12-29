@@ -37,7 +37,9 @@ A person with the right board downloads a release, plugs the board in, and sees 
 - The firmware ran on one board only, the M5Stack Gray. We did not find the Gray in the M5Stack shop search.
 - The nearest board on sale is the **M5Stack Basic V2.7**, 39.90 USD on 2026-12-29. It has the same screen size and buttons. Nobody has tried OnBit on it.
 
-So v1 says: M5Stack Gray, tested; M5Stack Basic V2.7, wanted, needs one tester. Other boards come from people who own them.
+- The **M5Stack Core2** has the same screen size too, and also a microphone, shaking, touch, and a battery. The [vision](../../docs/vision.md) needs these.
+
+So v1 says: M5Stack Gray, tested; M5Stack Core2, proposed as the second board, not tried yet. Other boards come from people who own them.
 
 ## Who does this already
 
