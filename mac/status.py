@@ -239,6 +239,28 @@ def sky(now):
 DAYLIGHT = air(60, .5, False)
 
 
+# The hats in scene.h, in its order. Monday is the first day. The colors are the Thai colors of the days.
+HATS = "plain cap helmet bow frog beanie headphones wizard santa party propeller hearts lunar flowers pumpkin krathong".split()
+WEEK = ("helmet", "FFD21F"), ("bow", "FF7FB0"), ("frog", "35B36B"), ("beanie", "FF8A2B"), ("headphones", "5DB7F5"), ("wizard", "9A6BE0"), ("cap", "E5484D")
+FEASTS = [((12, 20), (12, 26), "santa"), ((12, 31), (12, 31), "party"), ((1, 1), (1, 3), "party"), ((2, 14), (2, 14), "hearts"),
+          ((4, 13), (4, 15), "flowers"), ((10, 25), (10, 31), "pumpkin")]
+# These follow the moon. Without a date for the year, the day is a normal day.
+MOON = {(2027, 2, 6): "lunar", (2028, 1, 26): "lunar", (2027, 11, 13): "krathong", (2028, 11, 1): "krathong"}
+
+
+def skin(day):
+    """(hat, color) for a date. A feast wins over the day of the week."""
+    hat, color = WEEK[day.weekday()]
+    if day.month == 1 and day.weekday() == 5 and 8 <= day.day <= 14:
+        hat = "propeller"  # Children's Day in Thailand, the second Saturday of January
+    hat = next((h for a, b, h in FEASTS if a <= (day.month, day.day) <= b), hat)
+    return MOON.get((day.year, day.month, day.day), hat), color
+
+
+def skin_line(wear):
+    return f"SKIN {HATS.index(wear[0])} {wear[1]}\n".encode()
+
+
 def sky_line(a):
     return f"SKY {a['night']:d} {a['part']} {a['up']} {a['light']} {' '.join(a['colors'])}\n".encode()
 
@@ -598,7 +620,7 @@ def run():
             m = mood(items, srv, event, time.time() - busy > DIM_AFTER)
             now = sky(datetime.now())
             load = computer()
-            want = {"sky": sky_line(now), "dim": b"DIM %d\n" % dims(time.time(), busy, touched, m)}
+            want = {"sky": sky_line(now), "skin": skin_line(skin(datetime.now())), "dim": b"DIM %d\n" % dims(time.time(), busy, touched, m)}
             if error or view == "list":
                 want |= {"mood": b"MOOD off\n", "list": image(0, draw_list(items, srv, error, top, now, muted, load))}
             else:
@@ -611,7 +633,7 @@ def run():
             for k, v in send.items():
                 ans = say(port, v)
                 if k not in ("ping", "head") or ans != "OK":  # the head changes every few seconds
-                    print(f"{datetime.now():%H:%M:%S} {k} {v.decode().strip() if k in ('mood', 'sky', 'load', 'dim', 'grow') else len(v)} {ans}", flush=True)
+                    print(f"{datetime.now():%H:%M:%S} {k} {v.decode().strip() if k in ('mood', 'sky', 'skin', 'load', 'dim', 'grow') else len(v)} {ans}", flush=True)
                 if ans != "OK":
                     shown.clear()
                     break
@@ -730,8 +752,13 @@ def test():
         readline = lambda self: self.lines.pop(0)
     assert say(Port(), b"") == "OK" and PRESSED == ["A"]
     PRESSED.clear()
+    wear = lambda *d: skin(datetime(*d))[0]
+    assert [wear(2026, 12, d) for d in (19, 20, 26, 27, 30, 31)] == ["wizard", "santa", "santa", "cap", "frog", "party"]
+    assert [wear(2027, *d) for d in ((1, 1), (1, 3), (1, 4), (1, 2), (1, 9), (1, 16), (2, 6), (4, 14), (11, 13))] == ["party", "party", "helmet", "party", "propeller", "wizard", "lunar", "flowers", "krathong"]
+    assert {h for h, _ in WEEK} | {h for *_, h in FEASTS} | set(MOON.values()) | {"propeller", "plain"} == set(HATS)
     scene = pathlib.Path(__file__).parents[1] / "firmware/src/scene.h"
     if scene.exists():  # the board starts with these colors
+        assert re.findall(r'^  \{"(\w+)", \d', scene.read_text(), re.M) == HATS
         pal = re.findall(r"0x([0-9A-F]{6})", scene.read_text())
         assert [[pal[n + k] for k in (0, 2, 8, 15, 10)] for n in (0, 16)] == [NOON[2].split(), NIGHT[2].split()]
     for name, rows in ICONS.items():

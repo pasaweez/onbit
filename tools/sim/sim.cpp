@@ -1,13 +1,13 @@
 // Runs the board's animation on a Mac. Writes 320x140 RGB frames to stdout. tools/film.py builds and uses it.
-//   sim <ms per frame> "<SKY line>" <mood number>:<act or -1>:<seconds>:<sessions>:<subagents>:<agent hours>:<cat 0|1> ...
+//   sim <ms per frame> "<SKY line>" "<SKIN line>" <mood number>:<act or -1>:<seconds>:<sessions>:<subagents>:<agent hours>:<cat 0|1> ...
 #include "../../firmware/src/scene.h"
 
 int main(int argc, char** argv) {
   const int step = atoi(argv[1]);
-  if (!setSky(argv[2])) return 1;
+  if (!setSky(argv[2]) || !setSkin(argv[3])) return 1;
   srand(7);
   int mood = -1; uint32_t since = simNow;
-  for (int k = 3; k < argc; k++) {
+  for (int k = 4; k < argc; k++) {
     int m, act; float seconds; int guest;
     if (sscanf(argv[k], "%d:%d:%f:%d:%d:%f:%d", &m, &act, &seconds, &load, &subs, &grown, &guest) != 7) return 1;
     catNow = guest;
