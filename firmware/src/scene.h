@@ -272,6 +272,14 @@ static void fade(float dt) {
   first = false;
 }
 
+// A dance in four frames, like an old game: left, down, right, down. The body stays straight, because a tilt breaks the pixels.
+static void dance(float t, Pose& p) {
+  const int frame = (int)(t / .19f) % 4, side = frame == 0 ? -1 : frame == 2 ? 1 : 0;
+  p.eyes = HAPPY; p.mouth = SMILE; p.lean = 0; p.dx = side * 12;
+  p.tall = side ? 1.05f : .86f; p.lift = side < 0 ? 2 : side > 0 ? 1 : 0;
+  p.armL = side < 0 ? 1.5f : side ? 0 : .75f; p.armR = side > 0 ? 1.5f : side ? 0 : .75f;
+}
+
 static void sky(float t) {
   px.fillSprite(C_SKY);
   const int x = 24 + dayPart * 272, y = 88 - high * 68;  // low, it is half behind the hills
@@ -467,11 +475,7 @@ static void drawMascot(Mood mood, uint32_t since) {
         p.gx = p.gy = 0; p.lamp = 'g';
         if (age < .55f) { p.eyes = WIDE; p.tall = age < .25f ? 1.08f : .74f; }
         else if (age < 3.6f) { jump(age - .55f, .76f, 20, p); p.eyes = HAPPY; p.mouth = SMILE; p.armL = p.armR = 1.5f; }
-        else {
-          const float s = sinf(age * 6);
-          p.eyes = HAPPY; p.mouth = SMILE; p.lean = s * 1.1f; p.armL = .75f - s * .75f; p.armR = .75f + s * .75f;
-          p.tall = 1 - .07f * fabsf(s); p.lift = s > .5f ? 1 : s < -.5f ? 2 : 0;
-        }
+        else dance(age, p);
         break;
       case FAIL:
         p.dx = part(t, .12f, 0) < .5f ? 2 : -2; p.eyes = CROSS; p.gx = p.gy = 0; p.tall = .93f + .05f * sinf(t * 9);
@@ -533,12 +537,7 @@ static void drawMascot(Mood mood, uint32_t since) {
       case ROPE:
         jump(a, .66f, 13, p); p.armL = p.armR = .35f; p.gx = p.gy = 0; p.mouth = SMILE;
         break;
-      case DANCE: {
-        const float s = sinf(a * 5.2f);
-        p.eyes = HAPPY; p.mouth = SMILE; p.lean = s * 1.2f; p.tall = .95f + .09f * fabsf(cosf(a * 5.2f));
-        p.armL = .7f - s * .8f; p.armR = .7f + s * .8f; p.lift = s > .6f ? 1 : s < -.6f ? 2 : 0;
-        break;
-      }
+      case DANCE: dance(a, p); break;
       case SNACK:  // it eats a battery
         p.legs = 0; p.gx = 1; p.gy = 0; p.armR = .7f;
         if (u < .8f) p.mouth = part(a, .3f, 0) < .5f ? TALK : SMALL;
