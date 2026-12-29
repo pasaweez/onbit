@@ -191,6 +191,7 @@ KIND = {"ask": "red", "failed": "red", "new": "amber", "seen": "grey", "running"
 DAY = 6, 18  # hours. It is light between them.
 USAGE = pathlib.Path.home() / ".t3/userdata/usage-summary-cache-v1.json"
 HUB = pathlib.Path.home() / ".config/wanderbit/hub-url"  # one line, the address of the CLIProxyAPI hub
+ACCOUNTS = pathlib.Path.home() / ".config/wanderbit/accounts"  # lines of "email letter", and "big" after it for a large plan
 HUB_KEY = pathlib.Path.home() / ".config/home-server/cliproxy.env"  # has CLIPROXY_MGMT_KEY=...
 
 
@@ -234,8 +235,15 @@ def left(body):
     return max(0, min(100, 100 - max(used))) if used else None
 
 
+def plan_order(got, text):
+    """[(email, percent left)] to [(letter, big, percent left)]. First the accounts in the file, in its order, then the others, most left first."""
+    known = {w[0]: (n, w[1], "big" in w[2:]) for n, w in enumerate(line.split() for line in text.splitlines()) if len(w) > 1}
+    rows = [(*known.get(email, (len(known), "", False)), pc) for email, pc in got if pc is not None]
+    return [row[1:] for row in sorted(rows, key=lambda r: (r[0], -r[3]))]
+
+
 def quota():
-    """Percent left for each Claude account on the hub, most first. None: could not read. False: the hub refused the key.
+    """plan_order() of the Claude accounts on the hub. None: could not read. False: the hub refused the key.
     The key is an admin key. It goes only to the hub, and never to the log or the board."""
     try:
         key = re.search(r"^(?:export )?CLIPROXY_MGMT_KEY=(.+)$", HUB_KEY.read_text(), re.M)[1].strip().strip("'\"")
@@ -254,8 +262,8 @@ def quota():
                                         "header": {"Authorization": "Bearer $TOKEN$", "anthropic-beta": "oauth-2025-04-20"}})
                 if ans["status_code"] != 200:
                     raise ValueError
-                got.append(left(json.loads(ans["body"])))
-        return sorted((g for g in got if g is not None), reverse=True)
+                got.append((a.get("email"), left(json.loads(ans["body"]))))
+        return plan_order(got, ACCOUNTS.read_text() if ACCOUNTS.exists() else "")
     except Exception as e:  # print only the kind of error, its text could hold the key
         code = getattr(e, "code", None)
         print(f"quota read failed: {type(e).__name__} {code or ''}", flush=True)
@@ -316,14 +324,19 @@ class Page:
                     self.box(x + 2 * i, base - 2 * (len(rows) - j), 2, 2, c if dot == "#" else dot)
         return 2 * len(rows[0])
 
-    def battery(self, x, y, left, old=False):
-        """54 wide, 26 high, with the percent in it. Grey fill: the number is old."""
-        self.box(x, y, 50, 26, "k")
-        self.box(x + 50, y + 8, 4, 10, "k")
+    def battery(self, x, y, plan, old=False):
+        """26 high, with the percent in it and its letter before it. A big plan is wider. Grey fill: the number is old."""
+        letter, big, left = plan
+        w = 62 if big else 50
+        if letter:
+            self.text(letter[0], x, y + 18, 20, SMALL, "text")
+            x += 12
+        self.box(x, y, w, 26, "k")
+        self.box(x + w, y + 8, 4, 10, "k")
         if left > 0:
-            self.box(x + 2, y + 2, 46, 22, "w")
-            self.box(x + 2, y + 2, max(2, round(left * 23 / 100) * 2), 22, "grey" if old else "r" if left <= 20 else "a" if left <= 50 else "P")
-        self.text(f"{left:.0f}", x + 2, y + 23, 48, BIG, "k" if left > 0 else "grey" if old else "w", "center")
+            self.box(x + 2, y + 2, w - 4, 22, "w")
+            self.box(x + 2, y + 2, max(2, round(left * (w - 4) / 200) * 2), 22, "grey" if old else "r" if left <= 20 else "a" if left <= 50 else "P")
+        self.text(f"{left:.0f}", x + 2, y + 23, w - 2, BIG, "k" if left > 0 else "grey" if old else "w", "center")
 
     def row(self, icons, x, base, end):
         """One icon for each thing. What does not fit becomes "+3"."""
@@ -397,14 +410,15 @@ def draw_head(items, srv, night=False, muted=False):
 
 def draw_foot(news, busy, subs, hours, used, night=False, plans=(), old=False):
     """news: what speech() says, or None. busy and subs: how many sessions and subagents work now.
-    plans: percent left for each account. old: that number is not fresh."""
+    plans: from plan_order(). old: that number is not fresh."""
     p = Page(62, night, "ground")
     plans = plans[:3]
-    end = 312 - 58 * len(plans)
+    wide = [(12 if letter else 0) + (62 if big else 50) + 8 for letter, big, _ in plans]
+    end = 312 - sum(wide)
 
     def batteries(x, y):
         for n, pc in enumerate(plans):
-            p.battery(x + 58 * n, y, pc, old)
+            p.battery(x + sum(wide[:n]), y, pc, old)
     if news:  # the news needs the full line, so the batteries take the line of the numbers
         p.icon(news[0], 12, 26, "w")
         p.text(news[1], 40, 26, 268, BIG, "text")
@@ -416,12 +430,12 @@ def draw_foot(news, busy, subs, hours, used, night=False, plans=(), old=False):
         if 24 * busy + 18 * subs <= end - 16:
             p.row([("session", "text")] * busy + [("subagent", "text")] * subs, 12, 26, end)
         else:  # too many to draw one by one
-            x = 12
-            for name, n in (("session", busy), ("subagent", subs)):
-                if n:
-                    x += p.icon(name, x, 26) + 4
-                    p.text(str(n), x, 26, 40, BIG, "text")
-                    x = int((x + p.width(str(n), BIG) + 8) // 2 * 2)
+            x, both = 12, [(name, n) for name, n in (("session", busy), ("subagent", subs)) if n]
+            font = BIG if sum(2 * len(ICONS[name][0]) + 12 + p.width(str(n), BIG) for name, n in both) <= end - 8 else SMALL
+            for name, n in both:
+                x += p.icon(name, x, 26) + (4 if font == BIG else 2)
+                p.text(str(n), x, 26, 40, font, "text")
+                x = int((x + p.width(str(n), font) + (8 if font == BIG else 2)) // 2 * 2)
     stats = [("hours", f"{hours:.1f}", "text")]
     if used:  # an old number is pale
         stats += [("tokens", used[0], "soft" if used[2] else "text"), ("cost", used[1], "soft" if used[2] else "text")]
@@ -484,7 +498,7 @@ def connect():
 def run():
     srv, checked, port = ("grey", "Checking"), 0, None
     pool, job = ThreadPoolExecutor(2), None
-    plans, asked, fresh, qjob = [], 0, 0, None  # percent left for each account
+    plans, asked, fresh, qjob = [], 0, 0, None  # plans: from plan_order()
     view, top, button, touched, muted, prev = "home", 0, None, 0, False, None
     event, who, until = None, "", 0
     busy = time.time()  # when a session or a subagent last worked
@@ -647,6 +661,8 @@ def test():
         assert usage(now, f) is None  # nothing for today is not zero
     pc = lambda *u: left(dict(zip(("five_hour", "seven_day"), [None if x is None else {"utilization": x} for x in u])))
     assert [pc(0, 100), pc(None, 45), pc(80, 10), pc(None, None), pc(0, 0)] == [0, 55, 20, None, 100]
+    assert plan_order([("x@a", 9), ("t@a", 0), ("y@a", 80), ("g@a", 53), ("n@a", None)], "g@a G big\nt@a T\n\nbad") == [
+        ("G", True, 53), ("T", False, 0), ("", False, 80), ("", False, 9)]
     class Port:  # a button that comes before the answer is kept
         lines = [b"BTN A\n", b"OK\n"]
         write = lambda self, data: None
