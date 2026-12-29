@@ -414,6 +414,10 @@ class Page:
         return buf.getvalue()
 
 
+def today():
+    return f"{datetime.now():%-d %b %Y}"
+
+
 def clock():
     return datetime.now().strftime("%H:%M")
 
@@ -471,10 +475,13 @@ def draw_foot(news, busy, subs, hours, used, air=DAYLIGHT, plans=(), old=False):
     plans: from plan_order(). old: that number is not fresh."""
     p = Page(62, air, "ground")
     p.bar(plans, old)
+    if not news:
+        date = p.width(today(), BIG)
+        p.text(today(), 310 - date, 24, date + 2, BIG, "text")
     if news:
         p.icon(news[0], 12, 26, "w")
         p.text(news[1], 40, 26, 268, BIG, "text")
-    elif 24 * busy + 18 * subs <= 296:
+    elif 24 * busy + 18 * subs <= 292 - date:
         p.row([("session", "text")] * busy + [("subagent", "text")] * subs, 12, 24, 308)
     else:  # too many to draw one by one
         x = 12
