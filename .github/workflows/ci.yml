@@ -21,7 +21,7 @@ jobs:
       - run: uvx --from platformio --with pip pio run -d firmware
 
   mac:
-    runs-on: macos-15
+    runs-on: macos-15-intel  # the arm64 machines had no free place for 15 minutes
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -1,6 +1,6 @@
 # OnBit for everyone
 
-Status: proposed, 2026-12-29. The owner chose a desktop app for macOS only. The owner chose the name OnBit. The old name was Wanderbit, and people heard "Wonderbit".
+Status: the repo is public since 2026-12-29. The Mac app is not started. The owner chose a desktop app for macOS only. The owner chose the name OnBit. The old name was Wanderbit, and people heard "Wonderbit".
 
 ## The goal
 
@@ -150,18 +150,16 @@ Each step ends with something to try on the author's board.
 2. **The board.** The app does what `status.py` does today, checks that the port is really our board, and can flash it. It warns first, because flashing replaces what is on the board. Try: stop `status.py` and use only the app for a day.
 3. **Your mascot.** The prompt, the check, the preview, and the pack command on the board. Try: make one and see it on the desk. Measure the frame time.
 4. **Release.** One app file with the firmware in it. Try: install on a second Mac from the release only.
-5. **Public.** See below.
+5. **Public.** Done first, on 2026-12-29, because the owner wants to build in public.
 6. **Later: on the Mac screen.** The mascot walks on the screen without a board, and runs over to the board when there is one. Only one of the two screens shows it at a time.
 
-## Before the repo is public
+## The check before the repo was public
 
-A check on 2026-12-29 covered the text of all commits, the pull request text, and all old pictures and clips, by eye. gitleaks found nothing in 74 commits.
+On 2026-12-29 we checked the text of all commits and pull requests, and looked at every old picture. gitleaks found nothing in 77 commits.
 
 - We found no keys, no email addresses of people, and no account names. Old pictures show the letters A, B, and C.
 - The history does show the author's website addresses and the name of a config folder.
 - We looked at one frame for each 8 seconds of the old clips.
-
-Run a secret scanner on the full history just before the change. Going public is the owner's decision.
 
 ## Not now
 
