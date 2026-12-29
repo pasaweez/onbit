@@ -2,8 +2,8 @@
 
   uv run --with pyserial --with pillow --with psutil --with pyobjc-framework-Cocoa --with pyobjc-framework-CoreText --no-project python tools/film.py
 
-Writes docs/moods.png, docs/day.png, docs/outfits.png, docs/dressing.png, docs/threads.png, docs/jobs.png, docs/onbit.gif, docs/sessions.gif, and docs/garden.gif. Needs clang++ and ffmpeg."""
-import io, math, pathlib, subprocess, sys
+Writes docs/moods.png, docs/day.png, docs/outfits.png, docs/dressing.png, docs/threads.png, docs/jobs.png, docs/timer.png, docs/onbit.gif, docs/sessions.gif, and docs/garden.gif. Needs clang++ and ffmpeg."""
+import io, math, os, pathlib, subprocess, sys
 from datetime import datetime
 from PIL import Image
 R = pathlib.Path(__file__).parents[1]
@@ -92,6 +92,12 @@ if __name__ == "__main__":
         jobs.append(film(j in ("think", "lead"), 30, ("work", "calm", 8.6))[-1])
     JOBS = "any",
     sheet(jobs, 4, R / "docs/jobs.png")
+    timers = []
+    for state, night, m, sec in (("1 0 0 0 0", 0, "idle", 3), ("2 0 400 0 1", 0, "work", 6), ("2 0 60 1 4", 0, "work", 6), ("2 5 900 0 0", 1, "wait", 6)):
+        os.environ["TIMER"] = state  # see tools/sim/sim.cpp
+        timers.append(film(night, 40, (m, "", sec))[-1])
+    del os.environ["TIMER"]
+    sheet(timers, 4, R / "docs/timer.png")
     robots = []
     for wear in (*s.WEEK, *((h, "2F7F97") for h in ("santa", "party", "propeller", "lunar", "hearts", "flowers", "pumpkin", "krathong"))):
         WEAR = wear

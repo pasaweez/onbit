@@ -8,6 +8,7 @@
 // "SHOT" sends the mascot picture back: "SHOT <bytes> <ms to draw a frame> <brightness>\n" + 4-bit pixels.
 // "SND ask 180" and "SND done 180" play a tune at that volume (0 to 255).
 // Sends "BTN A", "BTN B" or "BTN C" on a press, "BTN M" when B is held, "BTN H" when A is held on the robot screen.
+// A timer runs on the board alone (timer.h). C opens it on the robot screen, or when there is no Mac.
 // Replies "OK" or "ERR <why>". With no message for 30 s it says so, so an old
 // green screen can never pass for a live one.
 #include <M5Unified.h>
@@ -35,6 +36,15 @@ static void notice(const char* a, const char* b) {
   M5.Display.drawString(a, 160, 105);
   M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
   M5.Display.drawString(b, 160, 140);
+  M5.Display.drawString("Timer", 254, 220);  // above button C
+}
+
+// The robot without the Mac: sky above and ground below, with nothing that can be old.
+static void alone() {
+  M5.Display.fillRect(0, 0, 320, STAGE_Y, M5.Display.color888(want[C_SKY] >> 16, want[C_SKY] >> 8 & 255, want[C_SKY] & 255));
+  M5.Display.fillRect(0, STAGE_Y + STAGE_H, 320, 240 - STAGE_Y - STAGE_H, M5.Display.color888(want[C_GROUND] >> 16, want[C_GROUND] >> 8 & 255, want[C_GROUND] & 255));
+  load = 1; subs = 0; jobCount = 0;
+  mood = IDLE; moodAt = millis();
 }
 
 // The two tunes and the glass sound come from tiny-pal (web/sounds.js),
@@ -42,6 +52,7 @@ static void notice(const char* a, const char* b) {
 struct Note { float hz, at, len; };
 static const Note TUNE_ASK[] = {{783.99f, 0, .5f}, {1174.66f, .15f, .7f}, {783.99f, .56f, .5f}, {1174.66f, .71f, 1.2f}};
 static const Note TUNE_DONE[] = {{659.26f, 0, .5f}, {783.99f, .11f, .6f}, {1046.50f, .24f, 1.4f}};
+static const Note TUNE_TIME[] = {{880, 0, .3f}, {880, .3f, .3f}, {1318.51f, .6f, 1.1f}};
 static const int RATE = 12000;
 static int16_t* tune;
 
@@ -92,7 +103,7 @@ void setup() {
   for (int i = 0; i < 16; i++) want[i] = PALETTE[0][i];
   M5.Display.setTextSize(2);
   M5.Display.setBrightness(light);
-  notice("FRIDAY", "Waiting for the Mac");
+  notice("OnBit", "Waiting for the Mac");
   stale = true;
   Serial.println("READY");
 }
@@ -113,13 +124,22 @@ void loop() {
   M5.update();
   // On the robot screen A can be held, so a press counts when it ends. In a list, a thread, and the room it counts at once.
   static bool slowA;
-  if (M5.BtnA.wasPressed() && !(slowA = mood != OFF && mood != DRESS)) Serial.println("BTN A");
-  if (slowA && M5.BtnA.wasClicked()) Serial.println("BTN A");
+  const uint32_t now = millis();
+  const bool home = mood != OFF && mood != DRESS;
+  // The timer hears a button on the robot screen, and on every screen while it rings.
+  auto timerTakes = [&](char b) { return (home || timer.state == T_RING) && timer.press(b, now); };
+  if (M5.BtnA.wasPressed() && !(slowA = home) && !timerTakes('A')) Serial.println("BTN A");
+  if (slowA && M5.BtnA.wasClicked() && !timerTakes('A') && !stale) Serial.println("BTN A");
   if (slowA && M5.BtnA.wasHold()) Serial.println("BTN H");
-  if (M5.BtnB.wasClicked()) { Serial.println("BTN B"); if (mood != DRESS) react(LOVE, 2500); }
+  if (M5.BtnB.wasClicked() && !timerTakes('B')) { Serial.println("BTN B"); if (mood != DRESS) react(LOVE, 2500); }
   if (M5.BtnB.wasHold()) Serial.println("BTN M");
   if (tune && !M5.Speaker.isPlaying()) stopTune();
-  if (M5.BtnC.wasPressed()) Serial.println("BTN C");
+  if (M5.BtnC.wasPressed() && !timerTakes('C')) {
+    if (home || stale) timer.open(now); else Serial.println("BTN C");
+  }
+  if (timer.tick(now)) { play(TUNE_TIME, 3, 180); react(DONE_, 5000); }
+  if (stale && timer.state != T_OFF && mood == OFF) alone();
+  if (stale && timer.state == T_OFF && mood != OFF) notice("OnBit", "Waiting for the Mac");
   // The mascot keeps moving until the whole picture is in the buffer.
   if (pngLen) {
     if (Serial.available() >= (int)min(pngLen, RX_BUFFER - 256) || millis() - pngAt > 2000) { image(pngLen, pngCrc, pngY); pngLen = 0; }
@@ -144,6 +164,10 @@ void loop() {
     else if (sscanf(line.c_str(), "LOAD %u %u", &len, &y) == 2) { load = min(len, 99u); subs = min(y, 99u); Serial.println("OK"); }
     else if (sscanf(line.c_str(), "GROW %u", &len) == 1) { grown = min(len, 9999u) / 10.0f; Serial.println("OK"); }
     else if (line == "DIM 0" || line == "DIM 1") { dim = line == "DIM 1"; Serial.println("OK"); }
+    else if (line.startsWith("KEY ") && line.length() == 5) {  // a button for the timer, for tools/shots.py
+      if (!timer.press(line[4], millis()) && line[4] == 'C') timer.open(millis());
+      Serial.println("OK");
+    }
     else if (line == "SHOT") {
       Serial.printf("SHOT %u %u %u\n", (unsigned)stage.bufferLength(), (unsigned)drawMs, (unsigned)M5.Display.getBrightness());
       Serial.write((uint8_t*)stage.getBuffer(), stage.bufferLength());
@@ -158,10 +182,10 @@ void loop() {
   }
   if (!stale && millis() - lastMsg > STALE_MS) {
     stale = true;
-    notice("No data from the Mac", "The last status is old");
+    if (timer.state != T_OFF) alone(); else notice("No data from the Mac", "The last status is old");
   }
   static uint32_t lightAt;
-  const bool dark = stale ? millis() - lastMsg > DIM_MS : dim && local == OFF;  // a touch or a shake wakes it
+  const bool dark = timer.state != T_OFF ? false : stale ? millis() - lastMsg > DIM_MS : dim && local == OFF;  // a touch or a shake wakes it
   const int goal = dark ? DIM : BRIGHT;
   if (light != goal && millis() - lightAt > 20) {  // goes down slowly and comes up fast
     lightAt = millis();

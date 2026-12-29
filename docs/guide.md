@@ -85,6 +85,24 @@ The sentence is the last line of a thread that starts with `EN:`. Without one, i
 
 The robot comes back by itself after 30 seconds in the list, or 90 seconds in a thread.
 
+## Timer
+
+![Picking a Pomodoro, focus, a long break, and a 30 minute timer at night](timer.png)
+
+The robot reads with you while the time runs. The agents stay on the screen, and the robot still gets up when one asks you something.
+
+1. Press C on the robot screen.
+2. Pick a time with A and C:
+   - The tomato is a Pomodoro: 25 minutes of focus and 5 of rest, again and again. After each fourth focus, the rest is 15 minutes. Red squares count the focus parts.
+   - The hourglass counts down from 5, 10, 15, 20, 30, 45, or 60 minutes.
+   - The watch counts up.
+3. Press B to start. B also stops the time for a moment and starts it again.
+4. To end it, press B and then C.
+
+At the end, the board plays a tune up to three times. Any button stops it. The timer plays also when the sound of the agents is off. The screen stays bright while a timer is open.
+
+**Without a Mac.** The timer runs on the board. Give it power from a charger or a power bank, and press C. The time goes on when the Mac sleeps. It is lost when the board loses power.
+
 ## Hats
 
 ![Fifteen hats: seven for the week and eight for feasts](outfits.png)
@@ -126,11 +144,18 @@ The light does not follow the weather. The moon has a simple path and always the
 
 ## Settings
 
+Your own values are files in `~/.config/onbit/`. You need none of them to start.
+
+| File | What is in it |
+|---|---|
+| `sites` | The websites to watch, one address in a line |
+| `outfit` | The outfit from the dressing room |
+| `hub-url`, `hub.env`, `accounts` | [Your Claude plans](#show-what-is-left-of-your-claude-plans) |
+
 Change these at the top of `mac/status.py`, or search for the name. Then run `mac/start.sh` again.
 
 | Name | What it sets |
 |---|---|
-| `SITES` | The websites to watch |
 | `VOLUME` | The volume, 0 to 255 |
 | `DIM_AFTER` | The time without work until the screen gets dark, in seconds |
 | `PLACE` | The place of the sun, as latitude and longitude |
@@ -142,7 +167,7 @@ Change these at the top of `mac/status.py`, or search for the name. Then run `ma
 The bar at the bottom of the screen needs a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) hub. Without one, there is no bar. It has one part for each Claude account on the hub. It counts the 5-hour or the weekly limit, whichever has less.
 
 1. Write the address of the hub in `~/.config/onbit/hub-url`.
-2. Write `CLIPROXY_MGMT_KEY=...` in `~/.config/home-server/cliproxy.env`.
+2. Write `CLIPROXY_MGMT_KEY=...` in `~/.config/onbit/hub.env`.
 3. Set that file to mode `600`. **This is an admin key.** The script sends it only to the hub, every 5 minutes, and never to the log or the board.
 4. To set the order, write one line for each account in `~/.config/onbit/accounts`. Write the email, and `big` for a large plan, such as `me@example.com big`. A large plan has a longer part, because 50% of a large plan is more than 80% of a small one.
 
