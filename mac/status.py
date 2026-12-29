@@ -193,7 +193,7 @@ KIND = {"ask": "red", "failed": "red", "new": "amber", "seen": "grey", "running"
 DAY = 6, 18  # hours. It is light between them.
 USAGE = pathlib.Path.home() / ".t3/userdata/usage-summary-cache-v1.json"
 HUB = pathlib.Path.home() / ".config/wanderbit/hub-url"  # one line, the address of the CLIProxyAPI hub
-ACCOUNTS = pathlib.Path.home() / ".config/wanderbit/accounts"  # lines of "email letter", and "big" after it for a large plan
+ACCOUNTS = pathlib.Path.home() / ".config/wanderbit/accounts"  # one email in a line, and "big" after it for a large plan
 HUB_KEY = pathlib.Path.home() / ".config/home-server/cliproxy.env"  # has CLIPROXY_MGMT_KEY=...
 
 
@@ -238,10 +238,10 @@ def left(body):
 
 
 def plan_order(got, text):
-    """[(email, percent left)] to [(letter, big, percent left)]. First the accounts in the file, in its order, then the others, most left first."""
-    known = {w[0]: (n, w[1], "big" in w[2:]) for n, w in enumerate(line.split() for line in text.splitlines()) if len(w) > 1}
-    rows = [(*known.get(email, (len(known), "", False)), pc) for email, pc in got if pc is not None]
-    return [row[1:] for row in sorted(rows, key=lambda r: (r[0], -r[3]))]
+    """[(email, percent left)] to [(big, percent left)]. First the accounts in the file, in its order, then the others, most left first."""
+    known = {w[0]: (n, "big" in w[1:]) for n, w in enumerate(line.split() for line in text.splitlines()) if w}
+    rows = [(*known.get(email, (len(known), False)), pc) for email, pc in got if pc is not None]
+    return [row[1:] for row in sorted(rows, key=lambda r: (r[0], -r[2]))]
 
 
 def quota():
@@ -286,13 +286,6 @@ FONTS = pathlib.Path(__file__).parent / "fonts"
 BIG, SMALL, OTHER = ("Tiny5-Regular", 32), ("Tiny5-Regular", 16), ("Thonburi", 21)  # a dot is 4x4 or 2x2 pixels, on the grid of the scene
 
 
-PART = {True: 88, False: 62}  # pixels of the quota bar for a big plan and for another
-
-
-def bar_width(plans):
-    return sum(PART[big] + 2 for _, big, _ in plans) + 2 if plans else 0
-
-
 class Page:
     """A small picture in a pixel font. macOS draws it, because it sets the marks of a Thai title right."""
     fonts = None
@@ -333,19 +326,16 @@ class Page:
                     self.box(x + 2 * i, base - 2 * (len(rows) - j), 2, 2, c if dot == "#" else dot)
         return 2 * len(rows[0])
 
-    def bar(self, x, y, plans, old=False):
-        """One bar, 26 high, with a part for each plan: its letter and percent left. Grey fill: the numbers are old."""
-        self.box(x, y, bar_width(plans), 26, "k")
-        for letter, big, left in plans:
-            w, n = PART[big], f"{left:.0f}"
+    def bar(self, plans, old=False):
+        """Along the bottom edge, like a health bar: a part for each plan. Grey: the numbers are old."""
+        dots = (324 - 4 * len(plans)) / (sum(3 if big else 1 for big, _ in plans) or 1) / 2
+        x = 0
+        for big, left in plans:
+            w = round(dots * (3 if big else 1)) * 2
+            self.box(x, self.h - 8, w, 8, "k")
             if left > 0:
-                self.box(x + 2, y + 2, w, 22, "w")
-                self.box(x + 2, y + 2, max(2, round(left * w / 200) * 2), 22, "grey" if old else "r" if left <= 20 else "a" if left <= 50 else "P")
-            c = "k" if left > 0 else "grey" if old else "w"
-            font = SMALL if self.width(letter + n, BIG) > w else BIG  # "V100" is too wide for a small part
-            self.text(letter, x + 4, y + 23, 40, BIG, c)  # apart from the number: "G8" looks like 68
-            self.text(n, x + 2, y + (23 if font == BIG else 18), w - 2, font, c, "right" if letter else "center")
-            x += w + 2
+                self.box(x, self.h - 6, max(2, round(left * w / 200) * 2), 6, "grey" if old else "r" if left <= 20 else "a" if left <= 50 else "P")
+            x += w + 4
 
     def row(self, icons, x, base, end):
         """One icon for each thing. What does not fit becomes "+3"."""
@@ -431,33 +421,27 @@ def draw_foot(news, busy, subs, hours, used, night=False, plans=(), old=False):
     """news: what speech() says, or None. busy and subs: how many sessions and subagents work now.
     plans: from plan_order(). old: that number is not fresh."""
     p = Page(62, night, "ground")
-    plans = plans[:3]
-    end = 312 - bar_width(plans)
-    if news:  # the news needs the full line, so the bar takes the line of the numbers
+    p.bar(plans, old)
+    if news:
         p.icon(news[0], 12, 26, "w")
         p.text(news[1], 40, 26, 268, BIG, "text")
-        if plans:
-            p.bar(12, 34, plans, old)
-            return p.png()
-    else:
-        p.bar(end, 3, plans, old)
-        if 24 * busy + 18 * subs <= end - 16:
-            p.row([("session", "text")] * busy + [("subagent", "text")] * subs, 12, 26, end)
-        else:  # too many to draw one by one
-            x, both = 12, [(name, n) for name, n in (("session", busy), ("subagent", subs)) if n]
-            font = BIG if sum(2 * len(ICONS[name][0]) + 12 + p.width(str(n), BIG) for name, n in both) <= end - 8 else SMALL
-            for name, n in both:
-                x += p.icon(name, x, 26) + (4 if font == BIG else 2)
-                p.text(str(n), x, 26, 40, font, "text")
-                x = int((x + p.width(str(n), font) + (8 if font == BIG else 2)) // 2 * 2)
+    elif 24 * busy + 18 * subs <= 296:
+        p.row([("session", "text")] * busy + [("subagent", "text")] * subs, 12, 24, 308)
+    else:  # too many to draw one by one
+        x = 12
+        for name, n in (("session", busy), ("subagent", subs)):
+            if n:
+                x += p.icon(name, x, 24) + 4
+                p.text(str(n), x, 24, 60, BIG, "text")
+                x = int((x + p.width(str(n), BIG) + 8) // 2 * 2)
     stats = [("hours", f"{hours:.1f}", "text")]
     if used:  # an old number is pale
         stats += [("tokens", used[0], "soft" if used[2] else "text"), ("cost", used[1], "soft" if used[2] else "text")]
     room = 296 - sum(26 + p.width(t, BIG) for _, t, _ in stats)
     x = 12
     for name, t, c in stats:
-        p.icon(name, x, 56, "a")
-        p.text(t, x + 26, 56, 120, BIG, c)
+        p.icon(name, x, 52, "a")
+        p.text(t, x + 26, 52, 120, BIG, c)
         x += 26 + p.width(t, BIG) + room / 2
         x = int(x // 2 * 2)
     return p.png()
@@ -676,8 +660,8 @@ def test():
         assert usage(now, f) is None  # nothing for today is not zero
     pc = lambda *u: left(dict(zip(("five_hour", "seven_day"), [None if x is None else {"utilization": x} for x in u])))
     assert [pc(0, 100), pc(None, 45), pc(80, 10), pc(None, None), pc(0, 0)] == [0, 55, 20, None, 100]
-    assert plan_order([("x@a", 9), ("t@a", 0), ("y@a", 80), ("g@a", 53), ("n@a", None)], "g@a G big\nt@a T\n\nbad") == [
-        ("G", True, 53), ("T", False, 0), ("", False, 80), ("", False, 9)]
+    assert plan_order([("x@a", 9), ("t@a", 0), ("y@a", 80), ("g@a", 53), ("n@a", None)], "g@a big\nt@a\n\nbad") == [
+        (True, 53), (False, 0), (False, 80), (False, 9)]
     class Port:  # a button that comes before the answer is kept
         lines = [b"BTN A\n", b"OK\n"]
         write = lambda self, data: None

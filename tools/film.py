@@ -20,7 +20,7 @@ NAMES = "Paper Boat", "Blue Kite", "Long Road", "Red Fox", "Cold Lake", "Tin Dru
 SUBS, HOURS = 3, 26.4
 USED = ("42.6M", "24", False)  # example numbers
 LOAD = 34, 71  # CPU and memory in percent
-PLANS = [("A", True, 53), ("B", False, 82), ("C", False, 15)]  # letter, big plan, percent left
+PLANS = [(True, 53), (False, 82), (False, 15)]  # big plan, percent left
 
 
 def film(night, part, *steps, ms=50):
