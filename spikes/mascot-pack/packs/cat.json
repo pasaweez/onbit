@@ -1,0 +1,22 @@
+{
+ "name": "Cat",
+ "colors": {"P": "E8862E", "S": "FFF0D6", "c": "2B1B12", "d": "C4661C", "a": "9A3B3B", "1": "F4A3A8", "2": "A84E12"},
+ "body": [
+  "................",
+  "..PP........PP..",
+  "..P1P......P1P..",
+  "..P11P....P11P..",
+  "..PPPP2PP2PPPP..",
+  "..PSSSSSSSSSSP..",
+  "..PSSSSSSSSSSP..",
+  "..PSSSSSSSSSSP..",
+  "..PSSSSSSSSSSP..",
+  "..PSSSSSSSSSSP..",
+  "..PSSSSSSSSSSP..",
+  "..PPPSSSSSSPPP..",
+  "....dd....dd....",
+  "....dd....dd....",
+  "................",
+  "................"
+ ]
+}
