@@ -1,7 +1,7 @@
 """Check the real board: show each mood by day and by night, and save what the board drew to scratch/board.png.
 Stop the Mac side first: launchctl remove wanderbit
 
-  uv run --with pyserial --with pillow --with pyobjc-framework-Cocoa --with pyobjc-framework-CoreText --no-project python tools/shots.py
+  uv run --with pyserial --with pillow --with psutil --with pyobjc-framework-Cocoa --with pyobjc-framework-CoreText --no-project python tools/shots.py
 """
 import re, sys, time
 import film

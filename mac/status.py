@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pyserial", "pillow", "pyobjc-framework-Cocoa", "pyobjc-framework-CoreText"]
+# dependencies = ["pyserial", "pillow", "psutil", "pyobjc-framework-Cocoa", "pyobjc-framework-CoreText"]
 # ///
 """Shows T3 Code threads that wait for the owner, and the home server, on an M5Stack.
 
@@ -184,6 +184,8 @@ ICONS = {
     "tokens": ("....####", "...####.", "..####..", ".#######", "....###.", "...###..", "..###...", ".##.....", ".#......"),
     "cost": ("...####...", ".###kk###.", ".##kkkkk#.", "###kk#####", "###kkkk###", "#####kk###", ".#kkkkk##.", ".###kk###.", "...####..."),
     "site": ("##########", "#k#k######", "##########", "#kkkkkkkk#", "#kk#kk#kk#", "#kkk##kkk#", "#kk#kk#kk#", "#kkkkkkkk#", "##########"),
+    "cpu": ("..#.##.#..", ".########.", "##kkkkkk##", ".#k####k#.", "##k####k##", "##k####k##", ".#k####k#.", "##kkkkkk##", ".########.", "..#.##.#.."),
+    "ram": ("############", "#kk#kk#kk#k#", "#kk#kk#kk#k#", "#kk#kk#kk#k#", "############", "#.#.#..#.#.#", "#.#.#..#.#.#"),
     "mute": ("...#......", "..##.#...#", "####..#.#.", "####...#..", "####..#.#.", "..##.#...#", "...#......"),
 }
 ICONS["done"] = ICONS["seen"]
@@ -381,18 +383,28 @@ def clock():
     return datetime.now().strftime("%H:%M")
 
 
-def header(p, items, srv, muted=False):
-    p.row([(kind if kind != "seen" else "ask", KIND[kind]) for kind, *_ in items if kind != "running"], 10, 28, 180)
-    if srv[0] != "green":
-        p.icon("site", 184, 28, "red" if srv[0] == "red" else "grey")
-    if muted:
-        p.icon("mute", 210, 26, "dim")
+def computer():
+    """(CPU, memory) of this Mac in percent. The CPU number is the mean since the last call."""
+    import psutil
+    return psutil.cpu_percent(None), psutil.virtual_memory().percent
+
+
+def header(p, items, srv, muted=False, load=()):
+    end = 230
+    for name, pc in zip(("ram", "cpu"), load[::-1]):  # from the right to the left
+        end = int(end - p.width(f"{pc:.0f}", BIG)) // 2 * 2
+        p.text(f"{pc:.0f}", end, 28, 60, BIG, "red" if pc >= 90 else "text")
+        end -= 2 * len(ICONS[name][0]) + 4
+        p.icon(name, end, 28, "red" if pc >= 90 else "blue")
+        end -= 8
+    site = [("site", "red" if srv[0] == "red" else "grey")] * (srv[0] != "green")
+    p.row(site + [(kind if kind != "seen" else "ask", KIND[kind]) for kind, *_ in items if kind != "running"] + [("mute", "dim")] * muted, 10, 28, end)
     p.text(clock(), 236, 28, 74, BIG, "text", "right")
 
 
-def draw_list(items, srv, error=None, top=0, night=False, muted=False):
+def draw_list(items, srv, error=None, top=0, night=False, muted=False, load=()):
     p = Page(240, night)
-    header(p, items, srv, muted)
+    header(p, items, srv, muted, load)
     if error:
         p.icon("failed", 12, 76, "red")
         p.text("T3 Code", 36, 78, 270, BIG, "text")
@@ -409,9 +421,9 @@ def draw_list(items, srv, error=None, top=0, night=False, muted=False):
     return p.png()
 
 
-def draw_head(items, srv, night=False, muted=False):
+def draw_head(items, srv, night=False, muted=False, load=()):
     p = Page(38, night)
-    header(p, items, srv, muted)
+    header(p, items, srv, muted, load)
     return p.png()
 
 
@@ -546,19 +558,20 @@ def run():
                 busy = time.time()
             m = mood(items, srv, event, time.time() - busy > DIM_AFTER)
             dark, part = sky(datetime.now())
+            load = computer()
             want = {"sky": b"SKY %d %d\n" % (dark, part), "dim": b"DIM %d\n" % dims(time.time(), busy, touched, m)}
             if error or view == "list":
-                want |= {"mood": b"MOOD off\n", "list": image(0, draw_list(items, srv, error, top, dark, muted))}
+                want |= {"mood": b"MOOD off\n", "list": image(0, draw_list(items, srv, error, top, dark, muted, load))}
             else:
                 foot = draw_foot(speech(m, srv, who), sum(i[0] == "running" for i in items), subs, hours, usage(datetime.now()), dark,
                                  plans, time.time() - fresh > 3 * QUOTA_POLL)
-                want |= {"head": image(0, draw_head(items, srv, dark, muted)), "foot": image(178, foot), "load": b"LOAD %d %d\n" % (sum(i[0] == "running" for i in items), subs), "grow": b"GROW %d\n" % (hours * 10), "mood": f"MOOD {m}\n".encode()}
+                want |= {"head": image(0, draw_head(items, srv, dark, muted, load)), "foot": image(178, foot), "load": b"LOAD %d %d\n" % (sum(i[0] == "running" for i in items), subs), "grow": b"GROW %d\n" % (hours * 10), "mood": f"MOOD {m}\n".encode()}
             if "list" in shown and "list" not in want or "head" in shown and "head" not in want:
                 shown.clear()
             send = {k: v for k, v in want.items() if shown.get(k) != v} or {"ping": b"PING\n"}
             for k, v in send.items():
                 ans = say(port, v)
-                if k != "ping" or ans != "OK":
+                if k not in ("ping", "head") or ans != "OK":  # the head changes every few seconds
                     print(f"{datetime.now():%H:%M:%S} {k} {v.decode().strip() if k in ('mood', 'sky', 'load', 'dim', 'grow') else len(v)} {ans}", flush=True)
                 if ans != "OK":
                     shown.clear()
