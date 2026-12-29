@@ -89,7 +89,7 @@ void setup() {
   Serial.setTimeout(2000);
   stage.setColorDepth(4);
   if (!stage.createSprite(320, STAGE_H)) Serial.println("ERR stage");
-  for (int i = 0; i < 16; i++) stage.setPaletteColor(i, PALETTE[0][i]);
+  for (int i = 0; i < 16; i++) want[i] = PALETTE[0][i];
   M5.Display.setTextSize(2);
   M5.Display.setBrightness(light);
   notice("FRIDAY", "Waiting for the Mac");
@@ -126,10 +126,7 @@ void loop() {
       if (len == 0 || len > MAX_PNG) Serial.println("ERR size");
       else { pngLen = len; pngCrc = crc; pngY = y; pngAt = millis(); }
     }
-    else if (sscanf(line.c_str(), "SKY %u %u", &len, &y) == 2) {
-      night = len; dayPart = min(y, 100u) / 100.0f;
-      Serial.println("OK");
-    }
+    else if (line.startsWith("SKY ")) Serial.println(setSky(line.c_str()) ? "OK" : "ERR sky");
     else if (line.startsWith("MOOD ")) {
       Mood m = OFF;
       for (int i = 0; i < 8; i++) if (line.substring(5) == MOODS[i]) m = (Mood)i;

@@ -8,7 +8,7 @@
   uv run status.py --png a.png   draw the thread list to a file, no board needed
   uv run status.py --test        self-check of the thread rules
 """
-import glob, io, json, pathlib, re, sqlite3, sys, tempfile, time, urllib.error, urllib.request, zlib
+import glob, io, json, math, pathlib, re, sqlite3, sys, tempfile, time, urllib.error, urllib.request, zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
@@ -166,10 +166,10 @@ def server():
     return "red", "All sites" if len(down) == len(SITES) else ", ".join(down)
 
 
-# Day, then night. "sky" and "ground" are C_SKY and C_GROUND in scene.h: a difference shows as a line on the screen.
-COLORS = ({"sky": "CFE9F3", "ground": "5FA777", "text": "0B1220", "dim": "45606E", "soft": "12301F", "line": "A3C6D4",
+# On a light picture, then on a dark one. Page adds "sky" and "ground", the colors that the board has too.
+COLORS = ({"text": "0B1220", "dim": "45606E", "soft": "12301F", "line": "A3C6D4",
            "red": "B3202B", "amber": "8A4B00", "blue": "1B5C9E", "green": "17683F", "grey": "7F97A3"},
-          {"sky": "232A5C", "ground": "1E3A3A", "text": "F2F0E6", "dim": "A9B3DB", "soft": "B4CEC0", "line": "3D4785",
+          {"text": "F2F0E6", "dim": "A9B3DB", "soft": "B4CEC0", "line": "3D4785",
            "red": "FF8A8A", "amber": "FFC46B", "blue": "8CC8FF", "green": "7FE0A8", "grey": "7C86B8"})
 PAINT = {"k": "0B1220", "w": "FFFFFF", "P": "D6EDB9", "c": "7EE8FF", "d": "4C9DB5", "a": "FFB347", "r": "FF5A5A"}  # the same by day and by night
 # One letter is one dot. "#" takes the color of the call.
@@ -190,19 +190,63 @@ ICONS = {
 }
 ICONS["done"] = ICONS["seen"]
 KIND = {"ask": "red", "failed": "red", "new": "amber", "seen": "grey", "running": "blue"}
-DAY = 6, 18  # hours. It is light between them.
+PLACE = 13.7563, 100.5018  # latitude and longitude of the sun on the screen: Bangkok
+# Height of the sun in degrees, how light it is, then the colors of the sky, ground, bushes, hills, and clouds.
+NIGHT, BLUE = (-14, 0, "232A5C 1E3A3A 152B2C 2F3A72 F2F0E6"), (-6, .2, "4A4685 2B4A48 203A3A 5A5292 F2E6E6")
+NOON = (25, 1, "CFE9F3 5FA777 4A8C61 A9D3BF FFFFFF")
+MORNING = NIGHT, BLUE, (-1, .6, "F0A3A6 57785F 446350 C08AA0 FFE0DC"), (5, .85, "FBD0B4 74A070 5A8659 DDB9A8 FFF4EA"), (12, .95, "E8E6DC 68A674 508B5F C4CDB8 FFFFFF"), NOON
+EVENING = NIGHT, BLUE, (-1, .6, "EE9A78 5A7355 445E48 B9708A FFD9C0"), (5, .85, "F8BC7E 7C9C60 607F50 DBA47C FFF0DC"), (12, .95, "F3DDB2 70A56C 548A5B CFC79F FFFAF0"), NOON
 USAGE = pathlib.Path.home() / ".t3/userdata/usage-summary-cache-v1.json"
 HUB = pathlib.Path.home() / ".config/wanderbit/hub-url"  # one line, the address of the CLIProxyAPI hub
 ACCOUNTS = pathlib.Path.home() / ".config/wanderbit/accounts"  # one email in a line, and "big" after it for a large plan
 HUB_KEY = pathlib.Path.home() / ".config/home-server/cliproxy.env"  # has CLIPROXY_MGMT_KEY=...
 
 
+def sun(now):
+    """(height, hours, noon): degrees over the horizon at PLACE, degrees west of south, and that number at sunset.
+    The short formula of the Astronomical Almanac, right to about 0.01 degrees until 2050."""
+    sin, cos = lambda x: math.sin(math.radians(x)), lambda x: math.cos(math.radians(x))
+    d, (lat, lon) = (now.timestamp() - 946728000) / 86400, PLACE  # days since noon UTC, 1 January 2000
+    g, tilt = 357.529 + .98560028 * d, 23.439 - 3.6e-7 * d
+    long = 280.459 + .98564736 * d + 1.915 * sin(g) + .02 * sin(2 * g)
+    dec = math.degrees(math.asin(sin(tilt) * sin(long)))
+    ra = math.degrees(math.atan2(cos(tilt) * sin(long), cos(long)))
+    hour = (280.46062 + 360.98564737 * d + lon - ra + 180) % 360 - 180
+    high = math.degrees(math.asin(sin(lat) * sin(dec) + cos(lat) * cos(dec) * cos(hour)))
+    return high, hour, math.degrees(math.acos((sin(-.833) - sin(lat) * sin(dec)) / (cos(lat) * cos(dec))))
+
+
+def air(high, part, night):
+    """What the scene needs to know. part: how much of this day or night is over, 0 to 1."""
+    high = round(high * 2) / 2  # new colors about every two minutes
+    keys = EVENING if (part >= .5) != night else MORNING  # the first half of the night is an evening
+    h = max(keys[0][0], min(keys[-1][0], high))
+    a, b = next((a, b) for a, b in zip(keys, keys[1:]) if h <= b[0])
+    f = (h - a[0]) / (b[0] - a[0])
+    mix = lambda x, y: "".join(f"{round(m + (n - m) * f):02X}" for m, n in zip(bytes.fromhex(x), bytes.fromhex(y)))
+    up = math.sin(math.pi * part) if night else max(0, math.sin(math.radians(high)))  # the moon has a simple arc
+    return {"night": night, "part": int(part * 100), "up": int(up * 100), "light": round((a[1] + (b[1] - a[1]) * f) * 100),
+            "colors": [mix(x, y) for x, y in zip(a[2].split(), b[2].split())]}
+
+
 def sky(now):
-    """(night, part): is it night, and how much of this day or night is over, 0 to 100."""
-    h, (rise, dusk) = now.hour + now.minute / 60, DAY
-    if rise <= h < dusk:
-        return False, int((h - rise) / (dusk - rise) * 100)
-    return True, int((h - dusk) % 24 / (24 - dusk + rise) * 100)
+    high, hour, dusk = sun(now)
+    if abs(hour) <= dusk:
+        return air(high, (hour + dusk) / (2 * dusk), False)
+    return air(high, (hour - dusk) % 360 / (360 - 2 * dusk), True)
+
+
+DAYLIGHT = air(60, .5, False)
+
+
+def sky_line(a):
+    return f"SKY {a['night']:d} {a['part']} {a['up']} {a['light']} {' '.join(a['colors'])}\n".encode()
+
+
+def dark(color):
+    """Does pale text read better on it than dark text?"""
+    r, g, b = (((c / 255 + .055) / 1.055) ** 2.4 for c in bytes.fromhex(color))
+    return .2126 * r + .7152 * g + .0722 * b < .18
 
 
 def amount(n):
@@ -290,9 +334,10 @@ class Page:
     """A small picture in a pixel font. macOS draws it, because it sets the marks of a Thai title right."""
     fonts = None
 
-    def __init__(self, h, night, bg="sky", w=320):
+    def __init__(self, h, air, bg="sky", w=320):
         import AppKit as A
-        self.A, self.h, self.colors = A, h, COLORS[night]
+        back = dict(zip(("sky", "ground"), air["colors"]))
+        self.A, self.h, self.colors = A, h, COLORS[dark(back[bg])] | back
         if not Page.fonts:
             import CoreText
             for f in FONTS.glob("*.ttf"):
@@ -392,8 +437,8 @@ def header(p, items, srv, muted=False, load=()):
     p.text(clock(), 236, 28, 74, BIG, "text", "right")
 
 
-def draw_list(items, srv, error=None, top=0, night=False, muted=False, load=()):
-    p = Page(240, night)
+def draw_list(items, srv, error=None, top=0, air=DAYLIGHT, muted=False, load=()):
+    p = Page(240, air)
     header(p, items, srv, muted, load)
     if error:
         p.icon("failed", 12, 76, "red")
@@ -411,16 +456,16 @@ def draw_list(items, srv, error=None, top=0, night=False, muted=False, load=()):
     return p.png()
 
 
-def draw_head(items, srv, night=False, muted=False, load=()):
-    p = Page(38, night)
+def draw_head(items, srv, air=DAYLIGHT, muted=False, load=()):
+    p = Page(38, air)
     header(p, items, srv, muted, load)
     return p.png()
 
 
-def draw_foot(news, busy, subs, hours, used, night=False, plans=(), old=False):
+def draw_foot(news, busy, subs, hours, used, air=DAYLIGHT, plans=(), old=False):
     """news: what speech() says, or None. busy and subs: how many sessions and subagents work now.
     plans: from plan_order(). old: that number is not fresh."""
-    p = Page(62, night, "ground")
+    p = Page(62, air, "ground")
     p.bar(plans, old)
     if news:
         p.icon(news[0], 12, 26, "w")
@@ -541,15 +586,15 @@ def run():
             if subs or event or any(i[0] == "running" for i in items):
                 busy = time.time()
             m = mood(items, srv, event, time.time() - busy > DIM_AFTER)
-            dark, part = sky(datetime.now())
+            now = sky(datetime.now())
             load = computer()
-            want = {"sky": b"SKY %d %d\n" % (dark, part), "dim": b"DIM %d\n" % dims(time.time(), busy, touched, m)}
+            want = {"sky": sky_line(now), "dim": b"DIM %d\n" % dims(time.time(), busy, touched, m)}
             if error or view == "list":
-                want |= {"mood": b"MOOD off\n", "list": image(0, draw_list(items, srv, error, top, dark, muted, load))}
+                want |= {"mood": b"MOOD off\n", "list": image(0, draw_list(items, srv, error, top, now, muted, load))}
             else:
-                foot = draw_foot(speech(m, srv, who), sum(i[0] == "running" for i in items), subs, hours, usage(datetime.now()), dark,
+                foot = draw_foot(speech(m, srv, who), sum(i[0] == "running" for i in items), subs, hours, usage(datetime.now()), now,
                                  plans, time.time() - fresh > 3 * QUOTA_POLL)
-                want |= {"head": image(0, draw_head(items, srv, dark, muted, load)), "foot": image(178, foot), "load": b"LOAD %d %d\n" % (sum(i[0] == "running" for i in items), subs), "grow": b"GROW %d\n" % (hours * 10), "mood": f"MOOD {m}\n".encode()}
+                want |= {"head": image(0, draw_head(items, srv, now, muted, load)), "foot": image(178, foot), "load": b"LOAD %d %d\n" % (sum(i[0] == "running" for i in items), subs), "grow": b"GROW %d\n" % (hours * 10), "mood": f"MOOD {m}\n".encode()}
             if "list" in shown and "list" not in want or "head" in shown and "head" not in want:
                 shown.clear()
             send = {k: v for k, v in want.items() if shown.get(k) != v} or {"ping": b"PING\n"}
@@ -642,8 +687,14 @@ def test():
     db.execute("insert into orchestration_v2_projection_subagents values('a','interrupted',?,null)", (z(9),))  # no end: not counted
     # 1 h done, 1 h after midnight, 1 h still running, 1 h in a fork, 1 h of a subagent
     assert abs(agent_hours(db, noon) - 5) < 1e-6, agent_hours(db, noon)
-    at = lambda h, m=0: datetime(2026, 1, 1, h, m)
-    assert [sky(at(*t)) for t in [(6,), (12,), (17, 59), (18,), (0,), (5, 59)]] == [(False, 0), (False, 50), (False, 99), (True, 0), (True, 50), (True, 99)]
+    bkk = lambda *t: datetime(*t, tzinfo=timezone(timedelta(hours=7)))
+    # Sunrise and sunset in Bangkok, checked with the astral package
+    for rise, dusk in [(bkk(2026, 3, 20, 6, 22, 34), bkk(2026, 3, 20, 18, 28, 37)), (bkk(2026, 6, 21, 5, 51, 45), bkk(2026, 6, 21, 18, 47, 45)),
+                       (bkk(2026, 12, 29, 6, 40, 20), bkk(2026, 12, 29, 17, 59, 26))]:
+        for t, night in [(rise - timedelta(minutes=2), True), (rise + timedelta(minutes=2), False), (dusk - timedelta(minutes=2), False), (dusk + timedelta(minutes=2), True)]:
+            assert sky(t)["night"] == night, t
+    assert sky(bkk(2026, 12, 29, 12, 20))["colors"] == NOON[2].split() and sky(bkk(2026, 12, 29, 0))["colors"] == NIGHT[2].split()
+    assert dark(NIGHT[2][:6]) and not dark(NOON[2][:6]) and sky(bkk(2026, 12, 29, 6, 50))["colors"] != sky(bkk(2026, 12, 29, 17, 50))["colors"]
     assert [amount(n) for n in (0, 999, 1500, 425908635, 2.5e9)] == ["0", "999", "1.5K", "426M", "2.5B"]
     with tempfile.TemporaryDirectory() as d:
         f = pathlib.Path(d) / "u.json"
@@ -669,9 +720,9 @@ def test():
     assert say(Port(), b"") == "OK" and PRESSED == ["A"]
     PRESSED.clear()
     scene = pathlib.Path(__file__).parents[1] / "firmware/src/scene.h"
-    if scene.exists():  # the pictures and the stage must have the same sky and ground
+    if scene.exists():  # the board starts with these colors
         pal = re.findall(r"0x([0-9A-F]{6})", scene.read_text())
-        assert [(c["sky"], c["ground"]) for c in COLORS] == [(pal[0], pal[2]), (pal[16], pal[18])]
+        assert [[pal[n + k] for k in (0, 2, 8, 15, 10)] for n in (0, 16)] == [NOON[2].split(), NIGHT[2].split()]
     for name, rows in ICONS.items():
         assert len({len(row) for row in rows}) == 1 and set("".join(rows)) <= set(PAINT) | set("#."), name
     print("ok")
@@ -682,6 +733,6 @@ if __name__ == "__main__":
         test()
     elif "--png" in sys.argv:
         items, _, _, error = read()
-        pathlib.Path(sys.argv[sys.argv.index("--png") + 1]).write_bytes(draw_list(items, server(), error, 0, sky(datetime.now())[0]))
+        pathlib.Path(sys.argv[sys.argv.index("--png") + 1]).write_bytes(draw_list(items, server(), error, 0, sky(datetime.now())))
     else:
         run()

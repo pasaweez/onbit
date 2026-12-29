@@ -3,7 +3,7 @@
   uv run --with pyserial --with pillow --with psutil --with pyobjc-framework-Cocoa --with pyobjc-framework-CoreText --no-project python tools/film.py
 
 Writes docs/moods.png, docs/wanderbit.gif, docs/sessions.gif, and docs/garden.gif. Needs clang++ and ffmpeg."""
-import io, pathlib, subprocess, sys
+import io, math, pathlib, subprocess, sys
 from PIL import Image
 R = pathlib.Path(__file__).parents[1]
 sys.path.insert(0, str(R / "mac"))
@@ -23,21 +23,26 @@ LOAD = 34, 71  # CPU and memory in percent
 PLANS = [(True, 53), (False, 82), (False, 15)]  # big plan, percent left
 
 
+def light(night, part):
+    """The light when part (0 to 100) of a clear day or night is over. The sun goes up to 55 degrees."""
+    return s.air(math.sin(math.pi * part / 100) * (-50 if night else 55), part / 100, bool(night))
+
+
 def film(night, part, *steps, ms=50):
     """Frames for steps of (mood, act, seconds) or (mood, act, seconds, sessions)."""
     steps = [(*step, 1)[:4] for step in steps]
     works = lambda m: m in ("work", "ask", "done", "fail")
     args = [f"{MOOD[m]}:{ACT.get(a, -1)}:{sec}:{n}:{SUBS if works(m) else 0}:{HOURS}:{int(a == 'cat')}" for m, a, sec, n in steps]
-    raw = subprocess.run([SIM, str(ms), str(int(night)), str(part), *args], stdout=subprocess.PIPE, check=True).stdout
+    raw = subprocess.run([SIM, str(ms), s.sky_line(light(night, part)).decode(), *args], stdout=subprocess.PIPE, check=True).stdout
     size, n, out = 320 * 140 * 3, 0, []
     h = ((18 if night else 6) + part * .12) % 24
     s.clock = lambda: f"{int(h):02}:{int(h % 1 * 60):02}"
     for m, _, sec, busy in steps:
         srv = ("red", "inlay") if m == "fail" else ("green", "")
         items = [] if m in ("idle", "love") else ITEMS[1:] if m in ("wait", "sleep") else [("running", f"Operation {name}: demo", 60, name, "running", None) for name in NAMES[:busy]] + ITEMS[1:]
-        head = Image.open(io.BytesIO(s.draw_head(items, srv, night, load=LOAD))).convert("RGB")
+        head = Image.open(io.BytesIO(s.draw_head(items, srv, light(night, part), load=LOAD))).convert("RGB")
         running = sum(i[0] == "running" for i in items)
-        foot = Image.open(io.BytesIO(s.draw_foot(s.speech(m, srv, ITEMS[1][1]), running, SUBS if running else 0, HOURS, USED, night, PLANS))).convert("RGB")
+        foot = Image.open(io.BytesIO(s.draw_foot(s.speech(m, srv, ITEMS[1][1]), running, SUBS if running else 0, HOURS, USED, light(night, part), PLANS))).convert("RGB")
         for _ in range(-(-int(sec * 1000) // ms)):
             im = Image.new("RGB", (320, 240))
             im.paste(head, (0, 0)); im.paste(Image.frombytes("RGB", (320, 140), raw[n * size:(n + 1) * size]), (0, 38)); im.paste(foot, (0, 178))
@@ -63,8 +68,8 @@ if __name__ == "__main__":
     pick = lambda night, part, m, a, at: film(night, part, (m, "calm", 1), (m, a, at))[-1]
     sheet([pick(0, 20, "work", "", 2), film(0, 35, ("ask", "", 1.6))[-1], film(0, 50, ("done", "", 1.6))[-1], film(0, 65, ("fail", "", 2))[-1],
            pick(0, 80, "wait", "plant", 9), pick(1, 20, "wait", "book", 4), pick(1, 40, "wait", "chase", 5), film(1, 55, ("sleep", "", 6))[-1],
-           pick(1, 75, "idle", "dance", 4), Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", ""), night=False, load=LOAD))).convert("RGB"),
-           Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", ""), night=True, load=LOAD))).convert("RGB"), pick(1, 90, "work", "sip", 4)], 4, R / "docs/moods.png")
+           pick(1, 75, "idle", "dance", 4), Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", ""), air=light(0, 50), load=LOAD))).convert("RGB"),
+           Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", ""), air=light(1, 50), load=LOAD))).convert("RGB"), pick(1, 90, "work", "sip", 4)], 4, R / "docs/moods.png")
     gif(film(0, 30, ("work", "calm", 2), ("work", "eureka", 3.2), ("done", "", 5), ("wait", "calm", 1), ("wait", "plant", 10.5))
         + film(1, 40, ("wait", "calm", 1), ("wait", "chase", 11), ("ask", "", 3), ("love", "", 2.5), ("sleep", "", 6)), R / "docs/wanderbit.gif")
     gif(film(0, 70, ("wait", "calm", 1), ("wait", "cat", 12), ("work", "", 6, 1)), R / "docs/garden.gif")

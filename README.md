@@ -22,13 +22,15 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 - Shows the tokens you used today, and about what they would cost at API prices.
 - Shows a thin bar along the bottom edge, like a health bar in a game, with one part for each Claude account on your [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) hub: how much of the plan is left. It counts the 5-hour or the weekly limit, whichever has less. It turns amber, then red, when a plan is nearly used up. A larger plan can have a longer part, because 50% of a large plan is more than 80% of a small one.
 - Shows how busy the Mac is: CPU and memory in percent. They turn red at 90.
-- Is light from 06:00 to 18:00 and dark at night. The sun and the moon move with the time.
+- Has the light of the real sun in Bangkok. The sky, the ground, the hills, and the clouds go from violet to pink, blue, orange, and back, and the sun stands as high as it does outside. The Mac calculates this, so it needs no internet.
 
 ![One, two, three, four, and six sessions](docs/sessions.gif)
 
 ![A cat visits, then work starts and three helpers carry boxes](docs/garden.gif)
 
 ![Twelve screens by day and by night](docs/moods.png)
+
+![One day in Bangkok, 29 December, from 05:30 to 23:00](docs/day.png)
 
 The pictures show example threads and numbers.
 
@@ -59,7 +61,7 @@ Shake the board to make the robot dizzy.
 
 `mac/status.py` reads the T3 Code database on the same Mac, read-only. It draws the text as small PNG pictures, because macOS sets the marks of a Thai title correctly, and sends them over USB with the name of a mood. The board draws and moves the robot itself, about 30 times a second.
 
-The scene is pixel art on a grid of 160x70 dots. Each dot is 2x2 pixels on the screen, and there are 16 colors for the day and 16 for the night. The robot stretches in whole dots, so the grid holds while it moves. The text is a pixel font on the same grid. A Thai title uses a macOS font.
+The scene is pixel art on a grid of 160x70 dots. Each dot is 2x2 pixels on the screen, and there are 16 colors at a time. Five of them follow the height of the sun, and change about every two minutes at dawn and dusk. The robot stretches in whole dots, so the grid holds while it moves. The text is a pixel font on the same grid. A Thai title uses a macOS font.
 
 Every mood in `firmware/src/scene.h` sets a target pose, and the drawn pose follows it. The height is a spring. That is why the robot squashes, stretches, and folds its laptop before it celebrates.
 
@@ -78,7 +80,7 @@ mac/start.sh
 
 Flashing replaces what is on the board. `tools/backup.py` saves the old content first.
 
-Change the websites (`SITES`), the volume (`VOLUME`), the hours of daylight (`DAY`), and the time until the screen dims (`DIM_AFTER`) at the top of `mac/status.py`.
+Change the websites (`SITES`), the volume (`VOLUME`), the place of the sun (`PLACE`), and the time until the screen dims (`DIM_AFTER`) at the top of `mac/status.py`.
 
 ## Work on the animation
 
@@ -86,6 +88,7 @@ You do not need a board. `tools/film.py` runs the same `scene.h` on a Mac and dr
 
 ## Limits
 
+- The light follows the sun, not the weather. The moon has a simple path and always the same shape.
 - The T3 Code tables are private to that app, so an update can break the reader. The screen then shows a red cross and the error.
 - The token count comes from the file behind T3 Code's usage page, and T3 Code decides when to update it. When the count is more than 30 minutes old, the numbers turn pale. After midnight there is no count until T3 Code updates the file.
 - The bar needs the address of a CLIProxyAPI hub in `~/.config/wanderbit/hub-url`, and `CLIPROXY_MGMT_KEY=...` in `~/.config/home-server/cliproxy.env` (`HUB_KEY` in `mac/status.py`). Without them there is no bar. To set the order, write one line for each account in `~/.config/wanderbit/accounts`: the email, and `big` for a large plan, such as `me@example.com big`. The order of the lines is the order on the screen. This is an admin key: the script sends it only to the hub, every 5 minutes, and never to the log or the board. Set the file to mode `600`. macOS can block a script under launchd from an address on your local network (`No route to host`). A Tailscale address works, and it encrypts the key on the way.
