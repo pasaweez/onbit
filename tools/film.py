@@ -19,7 +19,7 @@ ITEMS = [("running", "Operation Paper Boat: demo", 60, "a", "running", None), ("
 NAMES = "Paper Boat", "Blue Kite", "Long Road", "Red Fox", "Cold Lake", "Tin Drum"
 SUBS, HOURS = 3, 26.4
 USED = ("42.6M", "24", False)  # example numbers
-PLANS = [82, 45, 0]  # percent left for each account
+PLANS = [("A", True, 53), ("B", False, 82), ("C", False, 15)]  # letter, big plan, percent left
 
 
 def film(night, part, *steps, ms=50):
