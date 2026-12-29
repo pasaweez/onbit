@@ -27,5 +27,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: brew install uv
+      - run: pipx install uv  # brew took over 10 minutes on Intel
       - run: uv run mac/status.py --test
