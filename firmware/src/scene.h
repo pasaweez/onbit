@@ -1,9 +1,10 @@
-// FRIDAY's mascot, from Friday/assets/make_avatar.py: a terminal that listens, sees and talks.
+// The robot: a terminal that listens, sees and talks.
 // It lives in one landscape: the header is the sky, the speech text is written in the ground.
 // Every mood sets a target pose. The drawn pose follows it, so each change has in-between frames.
 // Blink and gaze timing follow stack-chan/m5stack-avatar (MIT): blink each 2.5-4.4 s, gaze each 0.5-2.4 s.
 #pragma once
 #include <M5Unified.h>
+#include "timer.h"
 
 enum Mood { OFF, IDLE, WORK, ASK, WAIT, DONE_, FAIL, SLEEP, DRESS, LOVE, DIZZY };  // DRESS: stands still in the dressing room
 static const char* MOODS[] = {"off", "idle", "work", "ask", "wait", "done", "fail", "sleep", "dress"};
@@ -542,6 +543,39 @@ static void jobTools(Job job, float t, float out, int cx, int G, int hand, int d
   }
 }
 
+// The time in large digits on the left. The robot sits on the right.
+static void timerFace(uint32_t now) {
+  static const uint8_t DIGIT[10][7] = {{14, 17, 17, 17, 17, 17, 14}, {4, 12, 4, 4, 4, 4, 14}, {14, 17, 1, 6, 8, 16, 31}, {30, 1, 1, 14, 1, 1, 30}, {2, 6, 10, 18, 31, 2, 2},
+    {31, 16, 30, 1, 1, 17, 14}, {14, 16, 16, 30, 17, 17, 14}, {31, 1, 2, 4, 4, 8, 8}, {14, 17, 17, 14, 17, 17, 14}, {14, 17, 17, 15, 1, 1, 14}};
+  static const char* const TOMATO[] = {"....gg....", "..gggggg..", ".rrrggrrr.", "rrwrrrrrrr", "rwrrrrrrrr", "rrrrrrrrrr", "rrrrrrrrrr", ".rrrrrrrr.", "..rrrrrr.."};
+  static const char* const CUP[] = {"..w..w....", ".w..w.....", "..w..w....", "wwwwwwww..", "wwwwwwwwww", "wwwwwwww.w", "wwwwwwwwww", ".wwwwww...", "gggggggg.."};
+  static const char* const GLASS[] = {"kkkkkkkkk", ".kwwwwwk.", ".kaaaaak.", "..kaaak..", "...kak...", "..kwawk..", ".kwaaawk.", ".kaaaaak.", "kkkkkkkkk"};
+  static const char* const WATCH[] = {"...kkk...", "....k..k.", "..kkkkk..", ".kwwkwwk.", "kwwwkwwwk", "kwwwkkkwk", "kwwwwwwwk", ".kwwwwwk.", "..kkkkk.."};
+  const uint32_t s = timer.shown(now), m = min(s / 60, (uint32_t)999);
+  const bool off = (timer.state == T_PAUSE || timer.state == T_RING) && now % 1000 > 600;  // blinks
+  const int d = m > 99 ? 4 : 6, y0 = 8;
+  char text[8]; snprintf(text, sizeof text, "%u:%02u", (unsigned)m, (unsigned)(s % 60));
+  for (int fill = 0; fill < 2 && !off; fill++) {
+    int x = 10;
+    for (const char* c = text; *c; c++) {
+      auto cell = [&](int i, int j) { fill ? px.fillRect(x + i * d, y0 + j * d, d, d, night ? C_WHITE : C_INK) : px.fillRect(x + i * d - 4, y0 + j * d - 4, d + 8, d + 8, C_SKY); };  // the edge keeps the sun and the moon away
+      if (*c == ':') { cell(0, 2); cell(0, 4); x += 2 * d; continue; }
+      for (int j = 0; j < 7; j++) for (int i = 0; i < 5; i++) if (DIGIT[*c - '0'][j] >> (4 - i) & 1) cell(i, j);
+      x += 6 * d;
+    }
+  }
+  const bool up = !TIMES[timer.item];
+  sprite(timer.rest ? CUP : timer.pomodoro() ? TOMATO : up ? WATCH : GLASS, 9, 20, 78, false);
+  if (timer.state == T_PICK)  // where this choice is in the list
+    for (int k = 0; k < TIME_COUNT; k++) { const int s = k == timer.item ? 12 : 4; px.fillRect(46 + k * 14 - s / 2, 70 - s / 2, s, s, C_INK); if (s > 4) px.fillRect(48 + k * 14 - s / 2, 72 - s / 2, 8, 8, C_AMBER); }
+  else if (!up) {
+    const uint32_t all = timer.length(); const float f = timer.state == T_RING ? 1 : clamp01((float)timer.spent(now) / all);
+    px.fillRect(38, 64, 124, 12, C_INK); px.fillRect(40, 66, 120, 8, C_GREY); if (f > .01f) px.fillRect(40, 66, 120 * f, 8, timer.rest ? C_GREEN : C_AMBER);
+  }
+  if (timer.pomodoro() && timer.state != T_PICK)  // the parts that are done, up to four
+    for (int k = 0; k < (timer.rounds ? (timer.rounds - 1) % 4 + 1 : 0); k++) { px.fillRect(38 + k * 14, 82, 10, 10, C_INK); px.fillRect(40 + k * 14, 84, 6, 6, C_RED); }
+}
+
 static void drawMascot(Mood mood, uint32_t since) {
   static float x = 160, goal = 160, tallV;
   static uint32_t blinkAt, gazeAt, actAt, last, deskAt;
@@ -557,6 +591,10 @@ static void drawMascot(Mood mood, uint32_t since) {
   const float t = (now % 3600000) / 1000.0f, age = (now - since) / 1000.0f;
   const float dt = min((now - last) / 1000.0f, .1f);
   last = now;
+  // With a timer the robot reads with you, eats in a break, and still gets up when an agent calls.
+  const bool timed = timer.state != T_OFF && mood != DRESS, waits = mood == WAIT;
+  if (timed && (mood == WORK || mood == WAIT || mood == SLEEP)) mood = IDLE;
+  const int plan = !timed ? forced : timer.state != T_RUN ? (int)CALM : timer.rest ? (int)SNACK : (int)BOOK;
   clock += dt;
   if (clock > SHEET && (thing == WRITE || thing == DRAW)) clock = 0;
 
@@ -569,9 +607,11 @@ static void drawMascot(Mood mood, uint32_t since) {
     if (was != OFF) tallV -= 3.5f;  // every change starts with a small crouch
     was = mood; act = CALM; actAt = now; actLen = 1.5f; goal = 160;
   }
+  static int wasPlan = -1;
+  if (plan != wasPlan) { wasPlan = plan; if (timed) actLen = 0; }
   if ((free || mood == WORK) && now - actAt > actLen * 1000) {
     actAt = now;
-    if (forced >= 0) act = forced;
+    if (plan >= 0) act = plan;
     else if (act != CALM) act = CALM;
     else {
       if (mood == WAIT && ++sinceKnock > 2) { act = KNOCK; sinceKnock = 0; }
@@ -595,6 +635,7 @@ static void drawMascot(Mood mood, uint32_t since) {
   if (known && !two) goal = job == CODING || job == WRITE || job == READ ? 160 : 130;
   if (juggles) goal = 160;
   if (juggles && load > 3) goal = 160 + sinf(t * .8f) * 34;  // rolls on a ball
+  if (timed) goal = 214;
   const float a = (now - actAt) / 1000.0f, u = a / actLen;
 
   if (now > blinkAt + 160) blinkAt = now + 2500 + random(1900);
@@ -611,7 +652,7 @@ static void drawMascot(Mood mood, uint32_t since) {
     if (u < .72f) goal = 160 + sinf(bug * .9f) * 70;
   }
   const bool loud = mood == ASK || mood == DONE_ || mood == FAIL || mood == LOVE || mood == DIZZY;
-  const bool far = fabsf(goal - x) > 2 && !loud && !(juggles && load > 3), walking = far && (!thing || act == CHASE);
+  const bool far = fabsf(goal - x) > 2 && (!loud || timed) && !(juggles && load > 3), walking = far && (!thing || act == CHASE);
   if (fabsf(goal - x) > 2 && (walking || !far)) x += (goal > x ? 1 : -1) * min(fabsf(goal - x), (two ? 105 : act == CHASE ? 75 : 55) * dt);
   if (walking) {
     const float s = part(t, two ? .24f : .36f, 0);
@@ -906,6 +947,7 @@ static void drawMascot(Mood mood, uint32_t since) {
 
   if (mood == ASK) bubble(cx > 215 ? cx - 88 : cx + 54, 6 + c.y * .4f, 6, C_RED);
   // The amber mark is the message "someone waits", so it stays in every act.
+  if (timed && waits) bubble(cx + 58, 14 + sinf(t * 2.4f) * 3, 4, C_AMBER);
   if (mood == WAIT) bubble(cx - 68 - (c.zoom - 1) * 70, 14 + sinf(t * 2.4f) * 3, 4, C_AMBER);
   if (mood == DONE_) {
     static const uint8_t col[] = {C_RED, C_AMBER, C_GREEN, C_BLUE, C_PINK};
@@ -936,5 +978,6 @@ static void drawMascot(Mood mood, uint32_t since) {
     for (int k = 0; k < 4; k++) art(STAR, 3, cx + cosf(t * 5 + k * 1.57f) * 62 - 6, 26 + sinf(t * 5 + k * 1.57f) * 12, 4, C_AMBER);
 
   crew(t, dt);
+  if (timed) timerFace(now);
   px.show();
 }

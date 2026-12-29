@@ -17,11 +17,14 @@ The pictures come from the code that draws the screen, not from a camera. The th
 - **Opens a thread.** You see how full its context is, when it last worked, and one sentence about it.
 - **Watches your websites.** The robot smokes when one of them is down.
 - **Follows the day.** The light follows the real sun in Bangkok, or a place that you set. The robot has a hat for each day of the week and for eight feasts.
+- **Keeps time.** Press C for a Pomodoro, a countdown, or a stopwatch. The robot reads with you. This works without a Mac too.
 - **Sleeps.** After 15 minutes without work, the robot sleeps and the screen gets dark.
 
 ![Eight jobs: code, documents, pictures, reading, the web, commands, thinking, and leading helpers](docs/jobs.png)
 
 ![The list of threads, and the pages of three threads](docs/threads.png)
+
+![The timer: picking a Pomodoro, focus, a long break, and a 30 minute timer at night](docs/timer.png)
 
 The [guide](docs/guide.md) explains every icon, pose, and hat.
 
@@ -39,7 +42,7 @@ The [guide](docs/guide.md) explains every icon, pose, and hat.
 **Flashing replaces what is on the board.** To keep the old content, [save it first](docs/guide.md#save-the-old-content-of-the-board).
 
 1. Connect the board. If macOS asks to allow the accessory, click Allow.
-2. Put your own websites in `SITES`, at the top of `mac/status.py`. The list has the author's websites. For no websites, write `SITES = {}`.
+2. To watch your websites, write one address in a line in `~/.config/onbit/sites`. You can skip this.
 3. Flash the board and start the Mac side:
 
    ```sh
@@ -64,13 +67,15 @@ Ask me which websites to watch. Stop and ask me before you flash, because it rep
 |---|---|---|---|---|
 | A | Open the list | Up. From the first thread: back to the robot | The thread before | Next hat |
 | B | Pet the robot | Open the thread | Back to the list | Next color |
-| C | Open the list | Down | The next thread | Save and leave |
+| C | Open the timer | Down | The next thread | Save and leave |
 | Hold A | Open the dressing room | | | |
 | Hold B | Sound on or off | Sound on or off | Sound on or off | Sound on or off |
 
 Shake the board to make the robot dizzy.
 
-The settings are at the top of `mac/status.py`, such as the volume and the place of the sun. Run `mac/start.sh` again after a change, because it runs a copy of the file. The guide has [all the settings](docs/guide.md#settings).
+With a timer on the screen, A and C pick the time, and B starts and stops it. The [guide](docs/guide.md#timer) has the details.
+
+More settings are at the top of `mac/status.py`, such as the volume and the place of the sun. Run `mac/start.sh` again after a change, because it runs a copy of the file. The guide has [all the settings](docs/guide.md#settings).
 
 ## How it works
 
@@ -80,7 +85,7 @@ The settings are at the top of `mac/status.py`, such as the volume and the place
 
 Your thread titles and messages go only to the board, over USB. The script uses the internet for three things:
 
-- It opens each website in `SITES` once a minute.
+- It opens each website in `~/.config/onbit/sites` once a minute.
 - It opens a test page of Apple once a minute, to see if the Mac is online.
 - It asks your CLIProxyAPI hub what is left of your Claude plans, if you [set one up](docs/guide.md#show-what-is-left-of-your-claude-plans).
 
@@ -101,9 +106,24 @@ You can see a change without a board. `tools/film.py` runs the same `scene.h` on
 uv run --with pyserial --with pillow --with psutil --with pyobjc-framework-Cocoa --with pyobjc-framework-CoreText --no-project python tools/film.py
 ```
 
-You see the new pictures in `docs/`. To test the rules of the Mac side, run `uv run mac/status.py --test`. It prints `ok`.
+You see the new pictures in `docs/`. To test the rules of the Mac side, run `uv run mac/status.py --test`. To test the timer, run `tools/sim/test.sh`. Each prints `ok`.
 
 Where this goes: [the vision](docs/vision.md). Ideas for later are in [specs/companion-modes/spec.md](specs/companion-modes/spec.md).
+
+## Where it goes
+
+We build OnBit in public, so the specs and the experiments are in this repo.
+
+| Step | Status |
+|---|---|
+| A robot on your desk, for T3 Code | Works |
+| A timer on the board | Works |
+| A Mac app for T3 Code and plain Claude Code | [Next](specs/open-source/spec.md) |
+| Your own mascot, made with your own AI | [Tried on the simulator](spikes/mascot-pack/README.md) |
+| A release to download | Planned |
+| A small OnBit that you carry, and answer by voice | [Vision](docs/vision.md) |
+
+You have another board or an idea? Open an issue. We can test only the M5Stack Gray.
 
 ## Credits
 

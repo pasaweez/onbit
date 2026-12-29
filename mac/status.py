@@ -8,13 +8,12 @@
   uv run status.py --png a.png   draw the thread list to a file, no board needed
   uv run status.py --test        self-check of the thread rules
 """
-import collections, glob, io, json, math, pathlib, re, sqlite3, sys, tempfile, time, urllib.error, urllib.request, zlib
+import collections, glob, io, json, math, pathlib, re, sqlite3, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 DB = pathlib.Path.home() / ".t3/userdata/statev2.sqlite"
-SITES = {n: f"https://{n}.helix-code-labs.com/" for n in
-         ("inlay", "papermile", "secretfill", "zen-garden-banner", "pasaweez")}
+CONFIG = pathlib.Path.home() / ".config/onbit"
 CONTROL = "https://www.apple.com/library/test/success.html"  # is the Mac itself online?
 POLL, SITE_POLL, QUOTA_POLL = 5, 60, 300
 VOLUME = 180  # 0 to 255
@@ -64,12 +63,21 @@ ORDER = ["running", "ask", "failed", "new", "seen"]
 ROWS, HOME_AFTER = 4, {"list": 30, "thread": 90, "dress": 30}  # threads on the screen; seconds until the robot comes back
 
 
+def sites(path=CONFIG / "sites"):
+    """{name: address} from a file with one address in a line. The name is the first part of the host. No file: no websites."""
+    lines = path.read_text().split() if path.exists() else []
+    return {re.sub(r"^www\.", "", urllib.parse.urlsplit(u).hostname).partition(".")[0]: u for u in lines if re.match(r"https?://[^/]", u)}
+
+
+SITES = sites()
+
+
 def when(s):
     return datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
 
 
 def asks(text):
-    """FRIDAY closes each reply with an "EN:" line, so the question is above it."""
+    """A reply can end with an "EN: <summary>" line, so the question is above it."""
     lines = [l for l in (text or "").splitlines() if l.strip() and not l.startswith("EN:")]
     return bool(lines and QUESTION.search(lines[-1]))
 
@@ -139,7 +147,7 @@ def threads(db, now):
 
 
 def gist(texts):
-    """One sentence about a thread. The owner's agents end a reply with "EN: <summary>". If none does, the start of the last reply."""
+    """One sentence about a thread. An agent can end a reply with "EN: <summary>". If none does, the start of the last reply."""
     for text in texts:
         if found := re.findall(r"^EN:\s*(.+)$", text or "", re.M):
             return found[-1].replace("`", "").replace("*", "").strip()
@@ -291,9 +299,9 @@ NOON = (25, 1, "CFE9F3 5FA777 4A8C61 A9D3BF FFFFFF")
 MORNING = NIGHT, BLUE, (-1, .6, "F0A3A6 57785F 446350 C08AA0 FFE0DC"), (5, .85, "FBD0B4 74A070 5A8659 DDB9A8 FFF4EA"), (12, .95, "E8E6DC 68A674 508B5F C4CDB8 FFFFFF"), NOON
 EVENING = NIGHT, BLUE, (-1, .6, "EE9A78 5A7355 445E48 B9708A FFD9C0"), (5, .85, "F8BC7E 7C9C60 607F50 DBA47C FFF0DC"), (12, .95, "F3DDB2 70A56C 548A5B CFC79F FFFAF0"), NOON
 USAGE = pathlib.Path.home() / ".t3/userdata/usage-summary-cache-v1.json"
-HUB = pathlib.Path.home() / ".config/onbit/hub-url"  # one line, the address of the CLIProxyAPI hub
-ACCOUNTS = pathlib.Path.home() / ".config/onbit/accounts"  # one email in a line, and "big" after it for a large plan
-HUB_KEY = pathlib.Path.home() / ".config/home-server/cliproxy.env"  # has CLIPROXY_MGMT_KEY=...
+HUB = CONFIG / "hub-url"  # one line, the address of the CLIProxyAPI hub
+ACCOUNTS = CONFIG / "accounts"  # one email in a line, and "big" after it for a large plan
+HUB_KEY = CONFIG / "hub.env"  # has CLIPROXY_MGMT_KEY=...
 
 
 def sun(now):
@@ -352,7 +360,7 @@ def skin(day):
 
 
 # The dressing room. A choice is (hat, color), or None for Auto: the hat of the day, as skin() says.
-OUTFIT = pathlib.Path.home() / ".config/onbit/outfit"  # one line, such as "frog FF7FB0". Without it: Auto
+OUTFIT = CONFIG / "outfit"  # one line, such as "frog FF7FB0". Without it: Auto
 PICKS = [c for _, c in WEEK] + ["F4F4F4", "9A5B33", "4B5563"]  # the day colors, then white, brown, and slate
 
 
@@ -1015,6 +1023,11 @@ def test():
     assert job([did("Read", at="00:59"), did("Read"), did("Edit")], t0) == "read" and job([did("Read", at="00:20")], t0) == "think" and job([], t0) == "think"
     assert job([did("Read", at="00:20", status="running")], t0) == "read" and job([did("Read"), did("", "running", kind="subagent")], t0) == "lead"
     assert job_line([]) == b"JOB 0\n" and job_line(["draw", "run", "read"]) == b"JOB 3 6 4\n"
+    with tempfile.TemporaryDirectory() as d:
+        f = pathlib.Path(d) / "sites"
+        assert sites(f) == {}
+        f.write_text("https://www.example.com/a\nhttp://shop.example.org\n\nnot-an-address\n")
+        assert sites(f) == {"example": "https://www.example.com/a", "shop": "http://shop.example.org"}
     p = Page(40, DAYLIGHT)
     assert len(p.wrap("one two three " * 20, 296, 3)) == 3 and all(p.width(x, OTHER) <= 296 for x in p.wrap("ทดสอบ" * 20, 296, 9))
     db.executescript("delete from orchestration_v2_projection_runs; delete from orchestration_v2_projection_subagents; delete from orchestration_v2_projection_threads;")
