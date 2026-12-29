@@ -17,7 +17,7 @@ Today the Mac decides everything and the board is a screen. To work in another r
 - A menu with buttons A, B, and C.
 - Work timer. The robot works beside you, and a sound plays at the end. Proposed: 25 minutes.
 - Meditation. The robot breathes at a slow pace, with a bell at the start and the end. Agent sounds are off. Proposed: 10 minutes.
-- Computer load: CPU, memory, and disk of the Mac.
+- Computer load: CPU, memory, and disk of the Mac. CPU and memory are done, on the top line.
 
 Use round 1 for about a week before you buy a battery, to see which modes get used.
 

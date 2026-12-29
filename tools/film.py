@@ -1,6 +1,6 @@
 """Draw the full screen on a Mac, no board needed: scene.h moves the robot, status.py draws the text.
 
-  uv run --with pyserial --with pillow --with pyobjc-framework-Cocoa --with pyobjc-framework-CoreText --no-project python tools/film.py
+  uv run --with pyserial --with pillow --with psutil --with pyobjc-framework-Cocoa --with pyobjc-framework-CoreText --no-project python tools/film.py
 
 Writes docs/moods.png, docs/wanderbit.gif, docs/sessions.gif, and docs/garden.gif. Needs clang++ and ffmpeg."""
 import io, pathlib, subprocess, sys
@@ -19,6 +19,7 @@ ITEMS = [("running", "Operation Paper Boat: demo", 60, "a", "running", None), ("
 NAMES = "Paper Boat", "Blue Kite", "Long Road", "Red Fox", "Cold Lake", "Tin Drum"
 SUBS, HOURS = 3, 26.4
 USED = ("42.6M", "24", False)  # example numbers
+LOAD = 34, 71  # CPU and memory in percent
 PLANS = [("A", True, 53), ("B", False, 82), ("C", False, 15)]  # letter, big plan, percent left
 
 
@@ -34,7 +35,7 @@ def film(night, part, *steps, ms=50):
     for m, _, sec, busy in steps:
         srv = ("red", "inlay") if m == "fail" else ("green", "")
         items = [] if m in ("idle", "love") else ITEMS[1:] if m in ("wait", "sleep") else [("running", f"Operation {name}: demo", 60, name, "running", None) for name in NAMES[:busy]] + ITEMS[1:]
-        head = Image.open(io.BytesIO(s.draw_head(items, srv, night))).convert("RGB")
+        head = Image.open(io.BytesIO(s.draw_head(items, srv, night, load=LOAD))).convert("RGB")
         running = sum(i[0] == "running" for i in items)
         foot = Image.open(io.BytesIO(s.draw_foot(s.speech(m, srv, ITEMS[1][1]), running, SUBS if running else 0, HOURS, USED, night, PLANS))).convert("RGB")
         for _ in range(-(-int(sec * 1000) // ms)):
@@ -62,8 +63,8 @@ if __name__ == "__main__":
     pick = lambda night, part, m, a, at: film(night, part, (m, "calm", 1), (m, a, at))[-1]
     sheet([pick(0, 20, "work", "", 2), film(0, 35, ("ask", "", 1.6))[-1], film(0, 50, ("done", "", 1.6))[-1], film(0, 65, ("fail", "", 2))[-1],
            pick(0, 80, "wait", "plant", 9), pick(1, 20, "wait", "book", 4), pick(1, 40, "wait", "chase", 5), film(1, 55, ("sleep", "", 6))[-1],
-           pick(1, 75, "idle", "dance", 4), Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", ""), night=False))).convert("RGB"),
-           Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", ""), night=True))).convert("RGB"), pick(1, 90, "work", "sip", 4)], 4, R / "docs/moods.png")
+           pick(1, 75, "idle", "dance", 4), Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", ""), night=False, load=LOAD))).convert("RGB"),
+           Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", ""), night=True, load=LOAD))).convert("RGB"), pick(1, 90, "work", "sip", 4)], 4, R / "docs/moods.png")
     gif(film(0, 30, ("work", "calm", 2), ("work", "eureka", 3.2), ("done", "", 5), ("wait", "calm", 1), ("wait", "plant", 10.5))
         + film(1, 40, ("wait", "calm", 1), ("wait", "chase", 11), ("ask", "", 3), ("love", "", 2.5), ("sleep", "", 6)), R / "docs/wanderbit.gif")
     gif(film(0, 70, ("wait", "calm", 1), ("wait", "cat", 12), ("work", "", 6, 1)), R / "docs/garden.gif")
