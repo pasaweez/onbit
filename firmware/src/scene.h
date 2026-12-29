@@ -87,7 +87,7 @@ struct Pose {
 static uint8_t ink(char c) {
   switch (c) {
     case 'P': return C_BODY; case 'c': return C_EYE; case 'd': return C_TEAL; case 'a': return C_AMBER;
-    case 'r': return C_RED; case 'g': return C_GREEN; case 'x': return C_DIM; case 'p': return C_PINK; case 'w': return C_WHITE; default: return C_INK;
+    case 'r': return C_RED; case 'g': return C_GREEN; case 'x': return C_DIM; case 'p': return C_PINK; case 'b': return C_BLUE; case 'w': return C_WHITE; default: return C_INK;
   }
 }
 
@@ -95,10 +95,36 @@ static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 static float ease(float v) { v = clamp01(v); return v * v * (3 - 2 * v); }
 static float part(float t, float period, float shift) { float v = t / period + shift; return v - floorf(v); }
 
-static void bot(float cx, float base, const Pose& p) {
+// What the robot wears. mac/status.py picks one by the date, and gives C_TEAL ('d') the color of the day.
+// Each row is centered. A letter is one dot, 'L' is the lamp of the antenna. The dark edge is added when it is drawn.
+struct Hat { const char* name; bool antenna; uint8_t over; const char* rows[14]; };  // over: how many rows hang below the top of the head
+static const Hat HATS[] = {
+  {"plain", 1, 0, {}},
+  {"cap", 0, 1, {"LL", "dddddddd", "dddwwddddddd", "ddwwdddddddddd", "dddddddddddddddd", "..........dddddddddddddddddddddddddd", "..........dddddddddddddddddddddddddd"}},
+  {"helmet", 0, 1, {"ddLLdd", "dddwwddddddd", "dddwwddddddddddd", "ddwwdddddddddddddd", "dddddddddddddddddd", "dddddddddddddddddddddddd", "dddddddddddddddddddddddd"}},
+  {"bow", 1, 1, {"ddddd........ddddd", "ddwdddd....ddwdddd", "dddddddddddddddddd", "dddddddkkkkddddddd", "dddddddddddddddddd", "ddddddd....ddddddd", "ddddd........ddddd"}},
+  {"frog", 0, 1, {"wwwwww......wwwwww", "wwkkww......wwkkww", "wwkkwwddLLddwwkkww", "dddddddddddddddddddd", "dddddddddddddddddddddd", "ddddddppddddddppdddddd"}},
+  {"beanie", 0, 2, {"LLLL", "LLLL", "dddddddddd", "dddwwddddddddd", "ddwwdddddddddddd", "dddddddddddddddddd", "wwwwwwwwwwwwwwwwwwwwww", "wwwwwwwwwwwwwwwwwwwwww", "wwwwwwwwwwwwwwwwwwwwww"}},
+  {"headphones", 1, 12, {"dddddddddddddddddddddddddd", "dddddddddddddddddddddddddddddddddd", "dddddd............................dddddd", "dddd..................................dddd", "ddd....................................ddd", "ddd....................................ddd", "dddd......................................dddd", "dddddd..................................dddddd", "dwwddd..................................dddddd", "dwwddd..................................dddddd", "dddddd..................................dddddd", "dddddd..................................dddddd", "dddddd..................................dddddd", "dddd......................................dddd"}},
+  {"wizard", 0, 1, {"LL", "dddd", "dddddd", "ddaadd", "ddaaaadd", "dddaaddd", "dddddddddd", "dddddddddddd", "aaaaaaaaaaaaaa", "dddddddddddddddddddddddddd", "dddddddddddddddddddddddddd"}},
+  {"santa", 0, 2, {"rrrrrr", "rrrrrrrrrr", "rrrrrrrrrrrrrr", "......rrrrrrrrrrrrrrrrrr....", "......rrrrrrrrrrrrrrrrrrwwww", "......rrrrrrrrrrrrrrrr..wwww", "rrrrrrrrrrrrrrrrrr", "wwwwwwwwwwwwwwwwwwwwwwww", "wwwwwwwwwwwwwwwwwwwwwwww", "wwwwwwwwwwwwwwwwwwwwwwww"}},
+  {"party", 0, 1, {"LLLL", "LLLL", "aa", "pppp", "pppp", "aaaaaa", "bbbbbbbb", "bbbbbbbb", "aaaaaaaaaa", "pppppppppppp", "pppppppppppp"}},
+  {"propeller", 0, 1, {"rrrrrrrr....bbbbbbbb", "rrrrrrrrLLLLbbbbbbbb", "kk", "aaaarrrrbbbb", "aaaaarrrrrrbbbbb", "aaaaaarrrrrrbbbbbb", "aaaaaarrrrrrbbbbbb", "gggggggggggggggggggggg"}},
+  {"hearts", 1, 1, {"pp.pp..............pp.pp", "ppppp..............ppppp", "ppppp..............ppppp", ".ppp................ppp.", "..p..................p..", "..k..................k..", "..k..................k..", "rrrrrrrrrrrrrrrrrrrrrrrrrr"}},
+  {"lunar", 0, 1, {"LL", "aaaa", "rrrrrrrrrr", "rrrrrraarrrrrr", "rrrrrraaaarrrrrr", "rrrrrrrraarrrrrrrr", "rrrrrrrrrrrrrrrrrr", "aaaaaaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaaaaaa"}},
+  {"flowers", 1, 2, {".ww.....pp.....ww.....pp.....ww.", "wwww...pppp...wwww...pppp...wwww", "waaw...paap...waaw...paap...waaw", "waawgggpaapgggwaawgggpaapgggwaaw", "wwwwgggppppgggwwwwgggppppgggwwww", ".ww.....pp.....ww.....pp.....ww."}},
+  {"pumpkin", 0, 1, {"gg", "gggg", "aaaaaaaaaa", "aaaaaaaaaaaaaa", "aaakkaaaaaakkaaa", "aaakkkaaaakkkaaa", "aaaaaaaaaaaaaaaaaa", "aaakakkkkkkkkakaaa", "aaaakkkakkkkaaaa", "aaaaaaaaaaaaaa"}},
+  {"krathong", 0, 1, {"LL", "LL", "ww", "ww", "pp......ww......pp", "pppp..pp..pp..pppp", "ppppppppppppppppppppp.", "pwppppwppppwppppwppp", "gggggggggggggggggggggg", "gggggggggggggggggggg"}},
+};
+static const int HAT_COUNT = sizeof(HATS) / sizeof(HATS[0]);
+static int wears = 0;
+static uint32_t dayColor = 0x2F7F97;
+
+static void bot(float cx, float base, const Pose& p, const Hat& hat) {
   char g[16][17];
   memcpy(g, MAP, sizeof(g));
   g[2][7] = g[2][8] = p.lamp;
+  if (!hat.antenna) g[2][7] = g[2][8] = g[3][7] = g[3][8] = '.';
   const bool sits = p.legs < .2f;
   for (int side = 0; side < 2; side++) {
     int top = 8 - (int)lroundf(4 * (side ? p.armR : p.armL)), end = top < 4 ? 5 : top + 1;
@@ -125,9 +151,9 @@ static void bot(float cx, float base, const Pose& p) {
   }
   // Both sides of a cell use the same edge function, so a stretched body has no gaps.
   const float sy = p.tall * p.zoom, sx = (2 - p.tall) * p.zoom;
-  auto rows = [&](int y) { return sits ? 12 - y : y >= 12 ? (14 - y) * (y > 14 ? 1 : p.legs) : 12 - y + 2 * p.legs; };
-  auto Y = [&](int y) { return 2 * (int)lroundf((base - rows(y) * PX * sy) / 2); };
-  auto X = [&](int x, int y) { return 2 * (int)lroundf(cx / 2) + 2 * (int)lroundf((x - 8) * PX * sx / 2) + 2 * (int)lroundf(p.lean * (14 - y) / 2); };
+  auto rows = [&](float y) { return sits ? 12 - y : y >= 12 ? (14 - y) * (y > 14 ? 1 : p.legs) : 12 - y + 2 * p.legs; };
+  auto Y = [&](float y) { return 2 * (int)lroundf((base - rows(y) * PX * sy) / 2); };
+  auto X = [&](float x, float y) { return 2 * (int)lroundf(cx / 2) + 2 * (int)lroundf((x - 8) * PX * sx / 2) + 2 * (int)lroundf(p.lean * (14 - y) / 2); };
   auto body = [&](int y, int x) { return y >= 0 && y < 16 && x >= 0 && x < 16 && g[y][x] != '.'; };
   for (int y = 0; y < 16; y++)
     for (int x = 0; x < 16; x++) {
@@ -141,8 +167,24 @@ static void bot(float cx, float base, const Pose& p) {
       if (g[y][x] == 'P' && x == 2) px.fillRect(x0, y0, 2, h, C_WHITE);
       if (g[y][x] == 'P' && y == 11) px.fillRect(x0, y0 + h - 2, w, 2, C_GREY);
       if (g[y][x] == 'P' && x == 13) px.fillRect(x0 + w - 2, y0, 2, h, C_GREY);
-      if (y == 2 && x == 7) px.fillRect(x0, y0, 2, 2, C_WHITE);
+      if (y == 2 && x == 7 && hat.antenna) px.fillRect(x0, y0, 2, 2, C_WHITE);
       if (g[y][x] == 'c' && p.eyes != SHUT && p.eyes != CROSS && (y == 0 || g[y - 1][x] != 'c')) px.fillRect(x0, y0, 2, 2, C_WHITE);
+    }
+  // The hat stretches and leans with the head. Three of its dots are as wide as one square of the robot.
+  int n = 0, len[14];
+  for (; n < 14 && hat.rows[n]; n++) len[n] = strlen(hat.rows[n]);
+  auto at = [&](int r, int k) {  // k: dots from the middle
+    if (r < 0 || r >= n) return '.';
+    const int i = k + len[r] / 2;
+    return i < 0 || i >= len[r] ? '.' : hat.rows[r][i];
+  };
+  for (int r = -1; r <= n; r++)
+    for (int k = -25; k <= 25; k++) {
+      const char d = at(r, k);
+      if (d == '.' && at(r - 1, k) == '.' && at(r + 1, k) == '.' && at(r, k - 1) == '.' && at(r, k + 1) == '.') continue;
+      const float x = 8 + k / 3.0f, y = 4 + (r - n + hat.over) / 3.0f;
+      const int x0 = X(x, y), y0 = Y(y);
+      px.fillRect(x0, y0, max(2, X(x + 1 / 3.0f, y) - x0), max(2, Y(y + 1 / 3.0f) - y0), d == '.' ? (uint8_t)C_INK : ink(d == 'L' ? p.lamp : d));
     }
 }
 
@@ -199,8 +241,17 @@ static bool setSky(const char* line) {
       want[i] |= (uint32_t)(a + (b - a) * dark) << s;
     }
   }
+  want[C_TEAL] = dayColor;
   static const uint8_t AIR[] = {C_SKY, C_GROUND, C_SOIL, C_HILL, C_WHITE};
   for (int k = 0; k < 5; k++) want[AIR[k]] = c[k] & 0xFFFFFF;
+  return true;
+}
+
+// "SKIN <number of the hat> <color of the day>"
+static bool setSkin(const char* line) {
+  unsigned n, c;
+  if (sscanf(line, "SKIN %u %x", &n, &c) != 2 || n >= HAT_COUNT) return false;
+  wears = n; want[C_TEAL] = dayColor = c & 0xFFFFFF;
   return true;
 }
 
@@ -543,7 +594,7 @@ static void drawMascot(Mood mood, uint32_t since) {
   }
   const int guest = cat(dt, free || mood == SLEEP);
   if (guest > 0 && c.eyes == OPEN && act == CALM) { c.gx = -1; c.gy = 1; }  // looks at the cat
-  bot(cx, base, c);
+  bot(cx, base, c, HATS[mood == SLEEP && c.legs < .2f ? 0 : wears]);  // asleep it has a nightcap
 
   auto laptop = [&](int lx, float open) {  // the back of a laptop. It opens and folds.
     if (open < .06f) return;

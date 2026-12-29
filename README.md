@@ -12,6 +12,8 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 - Celebrates for 12 seconds when a job is done.
 - Finds something to do while a thread waits for you: ball, plant, book, skipping rope, dance, snack, butterfly, or a walk. An amber mark stays on the screen, and sometimes the robot knocks on the glass.
 - Sleeps and dims the screen when nothing has worked for 15 minutes. Work, news, or a dead website turns the light up. A button gives one minute of light.
+- Wears a hat for each day of the week, in the Thai color of that day: a yellow helmet on Monday, a pink bow on Tuesday, a green frog on Wednesday, an orange beanie on Thursday, blue headphones on Friday, a purple wizard hat on Saturday, and a red cap on Sunday.
+- Dresses up for Christmas, New Year, Children's Day in Thailand, Chinese New Year, Valentine's Day, Songkran, Halloween, and Loy Krathong.
 - Smokes when one of your websites is down.
 - Grows a garden from your agent hours. One hour is a flower, ten hours are a tree, and the last flower is as tall as the part of the hour that is done. It starts again at midnight.
 - Sends out one small helper with a box for each subagent, up to six.
@@ -30,6 +32,8 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 ![A cat visits, then work starts and three helpers carry boxes](docs/garden.gif)
 
 ![Twelve screens by day and by night](docs/moods.png)
+
+![Fifteen hats: seven for the week and eight for feasts](docs/outfits.png)
 
 ![One day in Bangkok, 29 December, from 05:30 to 23:00](docs/day.png)
 
@@ -81,7 +85,7 @@ mac/start.sh
 
 Flashing replaces what is on the board. `tools/backup.py` saves the old content first.
 
-Change the websites (`SITES`), the volume (`VOLUME`), the place of the sun (`PLACE`), and the time until the screen dims (`DIM_AFTER`) at the top of `mac/status.py`.
+Change the websites (`SITES`), the volume (`VOLUME`), the place of the sun (`PLACE`), the hats (`WEEK`, `FEASTS`, `MOON`), and the time until the screen dims (`DIM_AFTER`) at the top of `mac/status.py`.
 
 ## Work on the animation
 
@@ -89,6 +93,7 @@ You do not need a board. `tools/film.py` runs the same `scene.h` on a Mac and dr
 
 ## Limits
 
+- Chinese New Year and Loy Krathong follow the moon, so `MOON` has a date for each year. It has 2027 and 2028.
 - The light follows the sun, not the weather. The moon has a simple path and always the same shape.
 - The T3 Code tables are private to that app, so an update can break the reader. The screen then shows a red cross and the error.
 - The token count comes from the file behind T3 Code's usage page, and T3 Code decides when to update it. When the count is more than 30 minutes old, the numbers turn pale. After midnight there is no count until T3 Code updates the file.

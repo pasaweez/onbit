@@ -2,7 +2,7 @@
 
   uv run --with pyserial --with pillow --with psutil --with pyobjc-framework-Cocoa --with pyobjc-framework-CoreText --no-project python tools/film.py
 
-Writes docs/moods.png, docs/day.png, docs/wanderbit.gif, docs/sessions.gif, and docs/garden.gif. Needs clang++ and ffmpeg."""
+Writes docs/moods.png, docs/day.png, docs/outfits.png, docs/wanderbit.gif, docs/sessions.gif, and docs/garden.gif. Needs clang++ and ffmpeg."""
 import io, math, pathlib, subprocess, sys
 from datetime import datetime
 from PIL import Image
@@ -29,13 +29,16 @@ def light(night, part):
     return s.air(math.sin(math.pi * part / 100) * (-50 if night else 55), part / 100, bool(night))
 
 
+WEAR = s.WEEK[1]
+
+
 def film(night, part, *steps, ms=50, at=None):
     """Frames for steps of (mood, act, seconds) or (mood, act, seconds, sessions). at: a real time in Bangkok, instead of night and part."""
     air = s.sky(at) if at else light(night, part)
     steps = [(*step, 1)[:4] for step in steps]
     works = lambda m: m in ("work", "ask", "done", "fail")
     args = [f"{MOOD[m]}:{ACT.get(a, -1)}:{sec}:{n}:{SUBS if works(m) else 0}:{HOURS}:{int(a == 'cat')}" for m, a, sec, n in steps]
-    raw = subprocess.run([SIM, str(ms), s.sky_line(air).decode(), *args], stdout=subprocess.PIPE, check=True).stdout
+    raw = subprocess.run([SIM, str(ms), s.sky_line(air).decode(), s.skin_line(WEAR).decode(), *args], stdout=subprocess.PIPE, check=True).stdout
     size, n, out = 320 * 140 * 3, 0, []
     h = ((18 if night else 6) + part * .12) % 24
     s.today = lambda: "29 Dec"
@@ -75,6 +78,15 @@ if __name__ == "__main__":
            Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", ""), air=light(1, 50), load=LOAD))).convert("RGB"), pick(1, 90, "work", "sip", 4)], 4, R / "docs/moods.png")
     times = "0530 0615 0630 0642 0705 0740 0900 1220 1630 1715 1740 1756 1808 1825 1850 2300".split()
     sheet([film(0, 0, ("work", "sip", 1.2), at=datetime.strptime(f"2026-12-29 {t} +0700", "%Y-%m-%d %H%M %z"))[-1] for t in times], 4, R / "docs/day.png")
+    robots = []
+    for wear in (*s.WEEK, *((h, "2F7F97") for h in ("santa", "party", "propeller", "lunar", "hearts", "flowers", "pumpkin", "krathong"))):
+        WEAR = wear
+        robots.append(film(0, 25, ("idle", "calm", 1.2))[-1].crop((90, 44, 230, 178)))
+    WEAR = s.WEEK[1]
+    im = Image.new("RGB", (5 * 150 - 10, 3 * 144 - 10), "#888")
+    for n, i in enumerate(robots):
+        im.paste(i, (n % 5 * 150, n // 5 * 144))
+    im.resize((im.width * 2, im.height * 2), 0).save(R / "docs/outfits.png", optimize=True)
     gif(film(0, 30, ("work", "calm", 2), ("work", "eureka", 3.2), ("done", "", 5), ("wait", "calm", 1), ("wait", "plant", 10.5))
         + film(1, 40, ("wait", "calm", 1), ("wait", "chase", 11), ("ask", "", 3), ("love", "", 2.5), ("sleep", "", 6)), R / "docs/wanderbit.gif")
     gif(film(0, 70, ("wait", "calm", 1), ("wait", "cat", 12), ("work", "", 6, 1)), R / "docs/garden.gif")
