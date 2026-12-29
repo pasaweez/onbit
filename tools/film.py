@@ -2,7 +2,7 @@
 
   uv run --with pyserial --with pillow --with psutil --with pyobjc-framework-Cocoa --with pyobjc-framework-CoreText --no-project python tools/film.py
 
-Writes docs/moods.png, docs/day.png, docs/outfits.png, docs/wanderbit.gif, docs/sessions.gif, and docs/garden.gif. Needs clang++ and ffmpeg."""
+Writes docs/moods.png, docs/day.png, docs/outfits.png, docs/threads.png, docs/wanderbit.gif, docs/sessions.gif, and docs/garden.gif. Needs clang++ and ffmpeg."""
 import io, math, pathlib, subprocess, sys
 from datetime import datetime
 from PIL import Image
@@ -21,6 +21,7 @@ NAMES = "Paper Boat", "Blue Kite", "Long Road", "Red Fox", "Cold Lake", "Tin Dru
 SUBS, HOURS = 3, 26.4
 USED = ("42.6M", "24", False)  # example numbers
 LOAD = 34, 85  # CPU and memory in percent
+INFO = {"a": (180_000, 417_000, "The boat page is ready to try."), "b": (342_000, 417_000, "The ladder is fixed. Should I merge it now?"), "c": (396_000, 417_000, "All tests pass.")}
 PLANS = [(True, 53), (False, 82), (False, 15)]  # big plan, percent left
 
 
@@ -74,10 +75,14 @@ if __name__ == "__main__":
     pick = lambda night, part, m, a, at: film(night, part, (m, "calm", 1), (m, a, at))[-1]
     sheet([pick(0, 20, "work", "", 2), film(0, 35, ("ask", "", 1.6))[-1], film(0, 50, ("done", "", 1.6))[-1], film(0, 65, ("fail", "", 2))[-1],
            pick(0, 80, "wait", "plant", 9), pick(1, 20, "wait", "book", 4), pick(1, 40, "wait", "chase", 5), film(1, 55, ("sleep", "", 6))[-1],
-           pick(1, 75, "idle", "dance", 4), Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", ""), air=light(0, 50), load=LOAD))).convert("RGB"),
-           Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", ""), air=light(1, 50), load=LOAD))).convert("RGB"), pick(1, 90, "work", "sip", 4)], 4, R / "docs/moods.png")
+           pick(1, 75, "idle", "dance", 4), Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", ""), sel="b", air=light(0, 50), load=LOAD, info=INFO))).convert("RGB"),
+           Image.open(io.BytesIO(s.draw_list(ITEMS, ("green", ""), sel="b", air=light(1, 50), load=LOAD, info=INFO))).convert("RGB"), pick(1, 90, "work", "sip", 4)], 4, R / "docs/moods.png")
     times = "0530 0615 0630 0642 0705 0740 0900 1220 1630 1715 1740 1756 1808 1825 1850 2300".split()
     sheet([film(0, 0, ("work", "sip", 1.2), at=datetime.strptime(f"2026-12-29 {t} +0700", "%Y-%m-%d %H%M %z"))[-1] for t in times], 4, R / "docs/day.png")
+    o = lambda png: Image.open(io.BytesIO(png)).convert("RGB")
+    air = light(0, 50), light(0, 97), light(1, 50)
+    sheet([o(s.draw_list(ITEMS, ("green", ""), sel="b", air=air[0], info=INFO))]
+          + [o(s.draw_thread(i, ITEMS, ("green", ""), a, info=INFO[i[3]])) for i, a in zip(ITEMS, air)], 4, R / "docs/threads.png")
     robots = []
     for wear in (*s.WEEK, *((h, "2F7F97") for h in ("santa", "party", "propeller", "lunar", "hearts", "flowers", "pumpkin", "krathong"))):
         WEAR = wear

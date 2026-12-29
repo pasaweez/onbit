@@ -47,6 +47,12 @@ union all select started_at s, completed_at e, status from orchestration_v2_proj
 where s is not null and (e is null or e > :day)"""
 LAST = """select json_extract(payload_json, '$.text') from orchestration_v2_projection_messages
 where thread_id = ? and role = 'assistant' order by created_at desc, message_id desc limit 1"""
+# T3 Code writes the size of the chat after each step of a turn, and the size at which Claude Code compacts it.
+CONTEXT = """select json_extract(payload_json, '$.tokenUsage.usedTokens') used, json_extract(payload_json, '$.tokenUsage.autoCompactThreshold'),
+json_extract(payload_json, '$.tokenUsage.maxTokens') from orchestration_v2_projection_provider_turns
+where thread_id = ? and used is not null order by ordinal desc limit 1"""
+SAID = """select json_extract(payload_json, '$.text') from orchestration_v2_projection_messages
+where thread_id = ? and role = 'assistant' order by created_at desc, message_id desc limit 10"""
 # The rule for "the turn ends with a question" is from tiny-pal (agent_log.py),
 # Copyright (c) 2026 pengpal, MIT License: https://github.com/pengpal/tiny-pal
 _POLITE = r"(?:\s*(?:นะ|น้า|ครับ|ค่ะ|คะ|คับ|จ้ะ|จ๊ะ|จ้า))*"
@@ -55,7 +61,7 @@ QUESTION = re.compile(rf"(?:[?？](?:\s*[(（][^()（）]*[)）])?|{_ASKS}{_POLI
                       rf"|(?:ไหน(?:ดี|ก่อน|บ้าง)*|(?:อะไร|ยังไง|เท่าไร|เมื่อไร)ดี){_POLITE}|[吗呢])\W*$")
 ACTIVE = {"queued", "preparing", "starting", "running", "waiting"}
 ORDER = ["running", "ask", "failed", "new", "seen"]
-ROWS, SCROLL_RESET = 4, 30  # threads on the screen; seconds until it goes back to the top
+ROWS, HOME_AFTER = 4, {"list": 30, "thread": 90}  # threads on the screen; seconds until the robot comes back
 
 
 def when(s):
@@ -130,6 +136,32 @@ def threads(db, now):
             kind = "seen" if done and seen and seen >= done else "new"
         out.append((kind, title, (now - (done or when(asked) or now)).total_seconds(), tid, status, done))
     return sorted(out, key=lambda t: (ORDER.index(t[0]), t[2]))
+
+
+def gist(texts):
+    """One sentence about a thread. The owner's agents end a reply with "EN: <summary>". If none does, the start of the last reply."""
+    for text in texts:
+        if found := re.findall(r"^EN:\s*(.+)$", text or "", re.M):
+            return found[-1].replace("`", "").replace("*", "").strip()
+    line = next((x for x in (texts[0] or "").splitlines() if x.strip()), "") if texts else ""
+    return re.sub(r"\[([^\]]*)\]\([^)]*\)|[`*#]", r"\1", line).strip()
+
+
+def details(tids):
+    """{thread: (tokens in the context, tokens where it is compacted, one sentence)}"""
+    try:
+        db = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=2)
+        try:
+            out = {}
+            for tid in tids:
+                used, limit, whole = db.execute(CONTEXT, (tid,)).fetchone() or (0, 0, 0)
+                out[tid] = used, limit or whole or 0, gist([t for t, in db.execute(SAID, (tid,))])
+            return out
+        finally:
+            db.close()
+    except sqlite3.Error as e:
+        print(f"T3 details failed: {e}", flush=True)
+        return {}
 
 
 def subagents(db):
@@ -343,9 +375,19 @@ def ago(s):
     return "now" if m < 1 else f"{m}m" if m < 60 else f"{m // 60}h" if m < 1440 else f"{m // 1440}d"
 
 
-def scroll(top, button, total):
-    top += {"A": -ROWS, "C": ROWS}.get(button, 0)
-    return 0 if button == "B" else max(0, min(top, total - ROWS))
+def move(view, tid, button, tids):
+    """(view, thread) after a button. A is up, C is down, B opens a thread and goes back. Up from the first thread leaves the list."""
+    at = tids.index(tid) if tid in tids else 0
+    if view == "home":
+        return ("list", tids[0] if tids else None) if button in ("A", "C") else (view, None)
+    if view == "thread" and (button == "B" or tid not in tids):
+        return "list", tids[at] if tids else None
+    if button == "B" and tids:
+        return "thread", tids[at]
+    if view == "list" and (button == "B" or button == "A" and at == 0):
+        return "home", None
+    at = max(0, min(at + {"A": -1, "C": 1}.get(button, 0), len(tids) - 1))
+    return view, tids[at] if tids else None
 
 
 FONTS = pathlib.Path(__file__).parent / "fonts"
@@ -403,6 +445,32 @@ class Page:
             if left > 0:
                 self.box(x, self.h - 6, max(2, round(left * w / 200) * 2), 6, "grey" if old else "r" if left <= 20 else "a" if left <= 50 else "P")
             x += w + 4
+
+    def donut(self, cx, cy, r, hole, used, limit):
+        """How full a chat is. It starts at the top and goes with the clock. Full is where the chat is compacted."""
+        full = used / limit if limit else 0
+        c = "red" if full >= .9 else "y" if full >= .75 else "green"
+        for y in range(-r, r, 2):
+            for x in range(-r, r, 2):
+                if hole <= math.hypot(x + 1, y + 1) <= r:
+                    self.box(cx + x, cy + y, 2, 2, c if math.atan2(x + 1, -y - 1) % math.tau / math.tau < full else "line")
+
+    def wrap(self, s, w, lines):
+        """Cut a sentence into lines in the large font. Thai has no spaces, so a long word is cut anywhere."""
+        font, out = BIG if s.isascii() else OTHER, [""]
+        for word in re.findall(r"\S+\s*", s):
+            while word:
+                if self.width((out[-1] + word).rstrip(), font) <= w:
+                    out[-1] += word
+                    break
+                if out[-1]:
+                    out.append("")
+                    continue
+                n = next(n for n in range(len(word), 0, -1) if n == 1 or self.width(word[:n], font) <= w)
+                out[-1], word = word[:n], word[n:]
+                out.append("")
+        out = [x.strip() for x in out if x.strip()]
+        return out if len(out) <= lines else out[:lines - 1] + [" ".join(out[lines - 1:])]  # text() ends the last one with ".."
 
     def row(self, icons, x, base, end):
         """One icon for each thing. What does not fit becomes "+3"."""
@@ -469,22 +537,45 @@ def header(p, items, srv, muted=False, load=()):
     p.text(clock(), 236, 28, 74, BIG, "text", "right")
 
 
-def draw_list(items, srv, error=None, top=0, air=DAYLIGHT, muted=False, load=()):
+def draw_list(items, srv, error=None, sel=None, air=DAYLIGHT, muted=False, load=(), info={}):
+    """sel: the thread that B opens. info: from details()."""
     p = Page(240, air)
     header(p, items, srv, muted, load)
     if error:
         p.icon("failed", 12, 76, "red")
         p.text("T3 Code", 36, 78, 270, BIG, "text")
         p.text(error, 36, 96, 270, SMALL, "dim")
-    for n, (kind, title, age, *_) in enumerate(items[top:top + ROWS]):
-        y = 72 + n * 44
-        p.icon("session" if kind == "running" else kind, 12, y, KIND[kind])
-        p.text(short(title), 44, y, 222, BIG, "dim" if kind == "seen" else "text")
-        p.text(ago(age), 270, y, 40, SMALL, "dim", "right")
-    if len(items) > ROWS:  # hints sit above the board's A and C buttons
-        for x, way, on in ((64, 1, top), (254, -1, top + ROWS < len(items))):
-            for k in range(4):
-                p.box(x - 2 * k, 228 + (2 * k if way > 0 else 6 - 2 * k), 2 + 4 * k, 2, "text" if on else "line")
+    at = next((n for n, i in enumerate(items) if i[3] == sel), 0)
+    top = at // ROWS * ROWS
+    for n, (kind, title, _, tid, *_) in enumerate(items[top:top + ROWS]):
+        y = 74 + n * 44
+        if top + n == at:
+            for x, dy, w, h in ((6, -30, 308, 2), (6, 8, 308, 2), (4, -28, 2, 36), (314, -28, 2, 36)):
+                p.box(x, y + dy, w, h, "text")
+        p.icon("session" if kind == "running" else kind, 14, y, KIND[kind])
+        p.text(short(title), 44, y, 232, BIG, "dim" if kind == "seen" else "text")
+        if info.get(tid, (0, 0))[1]:
+            p.donut(296, y - 10, 14, 7, *info[tid][:2])
+    for x, way, on in ((64, 1, True), (254, -1, at + 1 < len(items))):  # hints sit above the board's A and C buttons
+        for k in range(4):
+            p.box(x - 2 * k, 230 + (2 * k if way > 0 else 6 - 2 * k), 2 + 4 * k, 2, "text" if on else "line")
+    return p.png()
+
+
+def draw_thread(item, items, srv, air=DAYLIGHT, muted=False, load=(), info=(0, 0, "")):
+    kind, title, age, *_ = item
+    used, limit, said = info
+    p = Page(240, air)
+    header(p, items, srv, muted, load)
+    p.icon("session" if kind == "running" else kind, 14, 70, KIND[kind])
+    p.text(short(title), 44, 70, 268, BIG, "text")
+    if limit:
+        p.donut(56, 118, 40, 28, used, limit)
+        p.text(f"{used / limit * 100:.0f}", 28, 128, 58, BIG, "text", "center")
+        p.text(f"{amount(used)} / {amount(limit)}", 114, 112, 198, BIG, "text")
+    p.text("working" if kind == "running" else "now" if age < 60 else f"{ago(age)} ago", 114, 142, 198, BIG, "dim")
+    for n, line in enumerate(p.wrap(said, 296, 3)):
+        p.text(line, 14, 182 + 25 * n, 298, BIG, "text")
     return p.png()
 
 
@@ -574,7 +665,7 @@ def run():
     srv, checked, port = ("grey", "Checking"), 0, None
     pool, job = ThreadPoolExecutor(2), None
     plans, asked, fresh, qjob = [], 0, 0, None  # plans: from plan_order()
-    view, top, button, touched, muted, prev = "home", 0, None, 0, False, None
+    view, sel, button, touched, muted, prev = "home", None, None, 0, False, None
     event, who, until = None, "", 0
     busy = time.time()  # when a session or a subagent last worked
     shown = {}  # what the board has now, so only changes are sent
@@ -599,11 +690,11 @@ def run():
                 muted = not muted
                 if not muted:
                     say(port, b"SND done %d\n" % VOLUME)
-            elif view == "home" and button in ("A", "C"):
-                view, top = "list", 0
-            elif view == "list" and (button == "B" or time.time() - touched > SCROLL_RESET):
+            elif view != "home" and time.time() - touched > HOME_AFTER[view]:
                 view = "home"
-            top, button = scroll(top, button, len(items)), None
+            else:
+                view, sel = move(view, sel, button, [i[3] for i in items])
+            button = None
             if not error:
                 tune, title = alert(prev, items) if prev is not None else (None, "")
                 prev = {i[3]: (i[0], i[5]) for i in items}
@@ -621,8 +712,12 @@ def run():
             now = sky(datetime.now())
             load = computer()
             want = {"sky": sky_line(now), "skin": skin_line(skin(datetime.now())), "dim": b"DIM %d\n" % dims(time.time(), busy, touched, m)}
-            if error or view == "list":
-                want |= {"mood": b"MOOD off\n", "list": image(0, draw_list(items, srv, error, top, now, muted, load))}
+            info = details([i[3] for i in items]) if view == "list" else details([sel]) if view == "thread" else {}
+            if view == "thread" and not error:
+                page = draw_thread(next(i for i in items if i[3] == sel), items, srv, now, muted, load, info.get(sel, (0, 0, "")))
+                want |= {"mood": b"MOOD off\n", "list": image(0, page)}
+            elif error or view == "list":
+                want |= {"mood": b"MOOD off\n", "list": image(0, draw_list(items, srv, error, sel, now, muted, load, info))}
             else:
                 foot = draw_foot(speech(m, srv, who), sum(i[0] == "running" for i in items), subs, hours, usage(datetime.now()), now,
                                  plans, time.time() - fresh > 3 * QUOTA_POLL)
@@ -706,7 +801,15 @@ def test():
                                    (901, 9999, "ask", False), (901, 59, "sleep", False), (901, 61, "sleep", True)]:
         assert dims(10000, 10000 - busy, 10000 - touched, m) == want, (busy, touched, m)
     assert short("Operation Big Cat: x") == "Big Cat" and short("a: b") == "a: b"
-    assert [scroll(0, "C", 6), scroll(2, "C", 6), scroll(2, "A", 6), scroll(4, "B", 9), scroll(0, "C", 3), scroll(5, None, 6)] == [2, 2, 0, 0, 0, 2]
+    ids = ["a", "b", "c"]
+    for before, button, after in [(("home", None), "A", ("list", "a")), (("home", None), "B", ("home", None)), (("list", "a"), "C", ("list", "b")), (("list", "c"), "C", ("list", "c")),
+                                  (("list", "b"), "A", ("list", "a")), (("list", "a"), "A", ("home", None)), (("list", "b"), "B", ("thread", "b")), (("thread", "b"), "C", ("thread", "c")),
+                                  (("thread", "b"), None, ("thread", "b")), (("thread", "b"), "B", ("list", "b")), (("thread", "gone"), "C", ("list", "a")), (("list", "gone"), None, ("list", "a"))]:
+        assert move(*before, button, ids) == after, (before, button)
+    assert move("list", None, "B", []) == ("home", None) and move("thread", "a", None, []) == ("list", None)
+    assert gist(["ok\nEN: It `works`.", "EN: Old."]) == "It works." and gist(["## Hi [x](y)\nmore"]) == "Hi x" and gist([]) == ""
+    p = Page(40, DAYLIGHT)
+    assert len(p.wrap("one two three " * 20, 296, 3)) == 3 and all(p.width(x, OTHER) <= 296 for x in p.wrap("ทดสอบ" * 20, 296, 9))
     db.executescript("delete from orchestration_v2_projection_runs; delete from orchestration_v2_projection_subagents; delete from orchestration_v2_projection_threads;")
     noon = datetime(2026, 1, 1, 12).astimezone()
     z = lambda h: (noon + timedelta(hours=h - 12)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
@@ -771,6 +874,6 @@ if __name__ == "__main__":
         test()
     elif "--png" in sys.argv:
         items, _, _, error = read()
-        pathlib.Path(sys.argv[sys.argv.index("--png") + 1]).write_bytes(draw_list(items, server(), error, 0, sky(datetime.now())))
+        pathlib.Path(sys.argv[sys.argv.index("--png") + 1]).write_bytes(draw_list(items, server(), error, None, sky(datetime.now()), info=details([i[3] for i in items])))
     else:
         run()
