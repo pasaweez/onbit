@@ -8,7 +8,7 @@
   uv run status.py --png a.png   draw the thread list to a file, no board needed
   uv run status.py --test        self-check of the thread rules
 """
-import glob, io, json, math, pathlib, re, sqlite3, sys, tempfile, time, urllib.error, urllib.request, zlib
+import collections, glob, io, json, math, pathlib, re, sqlite3, sys, tempfile, time, urllib.error, urllib.request, zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
@@ -171,8 +171,8 @@ COLORS = ({"text": "0B1220", "dim": "45606E", "soft": "12301F", "line": "A3C6D4"
            "red": "B3202B", "amber": "8A4B00", "blue": "1B5C9E", "green": "17683F", "grey": "7F97A3"},
           {"text": "F2F0E6", "dim": "A9B3DB", "soft": "B4CEC0", "line": "3D4785",
            "red": "FF8A8A", "amber": "FFC46B", "blue": "8CC8FF", "green": "7FE0A8", "grey": "7C86B8"})
-PAINT = {"k": "0B1220", "w": "FFFFFF", "P": "D6EDB9", "c": "7EE8FF", "d": "4C9DB5", "a": "FFB347", "r": "FF5A5A"}  # the same by day and by night
-# One letter is one dot. "#" takes the color of the call.
+PAINT = {"k": "0B1220", "w": "FFFFFF", "P": "D6EDB9", "c": "7EE8FF", "d": "4C9DB5", "a": "FFB347", "r": "FF5A5A", "y": "FFD21F"}  # the same by day and by night
+# One letter is one dot. "#" takes the color of the call, and "L" is yellow or red.
 ICONS = {
     "ask": (".#######.", "####k####", "####k####", "####k####", "#########", "####k####", ".#######.", "..##.....", ".##......"),
     "new": ("##########", "#k######k#", "##k####k##", "###k##k###", "####kk####", "##########", "##########"),
@@ -184,8 +184,8 @@ ICONS = {
     "tokens": ("....####", "...####.", "..####..", ".#######", "....###.", "...###..", "..###...", ".##.....", ".#......"),
     "cost": ("...####...", ".###kk###.", ".##kkkkk#.", "###kk#####", "###kkkk###", "#####kk###", ".#kkkkk##.", ".###kk###.", "...####..."),
     "site": ("##########", "#k#k######", "##########", "#kkkkkkkk#", "#kk#kk#kk#", "#kkk##kkk#", "#kk#kk#kk#", "#kkkkkkkk#", "##########"),
-    "cpu": ("..#.##.#..", ".########.", "##kkkkkk##", ".#k####k#.", "##k####k##", "##k####k##", ".#k####k#.", "##kkkkkk##", ".########.", "..#.##.#.."),
-    "ram": ("############", "#kk#kk#kk#k#", "#kk#kk#kk#k#", "#kk#kk#kk#k#", "############", "#.#.#..#.#.#", "#.#.#..#.#.#"),
+    "cpu": ("..#.##.#..", ".########.", "##LLLLLL##", ".#LLLLLL#.", "##LL##LL##", "##LL##LL##", ".#LLLLLL#.", "##LLLLLL##", ".########.", "..#.##.#.."),
+    "ram": ("############", "#LLLLLLLLLL#", "#LL#LL#LL#L#", "#LL#LL#LL#L#", "#LLLLLLLLLL#", "############", "#.#.#..#.#.#", "#.#.#..#.#.#"),
     "mute": ("...#......", "..##.#...#", "####..#.#.", "####...#..", "####..#.#.", "..##.#...#", "...#......"),
 }
 ICONS["done"] = ICONS["seen"]
@@ -362,13 +362,13 @@ class Page:
     def width(self, s, font):
         return self.A.NSString.stringWithString_(s).sizeWithAttributes_({self.A.NSFontAttributeName: self.fonts[font]}).width
 
-    def icon(self, name, x, base, c="text"):
+    def icon(self, name, x, base, c="text", level="y"):
         """Stands on base, like a letter. Returns its width."""
         rows = ICONS[name]
         for j, row in enumerate(rows):
             for i, dot in enumerate(row):
                 if dot != ".":
-                    self.box(x + 2 * i, base - 2 * (len(rows) - j), 2, 2, c if dot == "#" else dot)
+                    self.box(x + 2 * i, base - 2 * (len(rows) - j), 2, 2, {"#": c, "L": level}.get(dot, dot))
         return 2 * len(rows[0])
 
     def bar(self, plans, old=False):
@@ -418,19 +418,23 @@ def clock():
     return datetime.now().strftime("%H:%M")
 
 
-def computer():
-    """(CPU, memory) of this Mac in percent. The CPU number is the mean since the last call."""
+def computer(last=collections.deque(maxlen=6)):
+    """(CPU, memory) of this Mac in percent. CPU is the mean of the last 6 calls, about 30 seconds, so a short peak shows nothing."""
     import psutil
-    return psutil.cpu_percent(None), psutil.virtual_memory().percent
+    last.append(psutil.cpu_percent(None))
+    return sum(last) / len(last), psutil.virtual_memory().percent
+
+
+def heavy(load):
+    """[(icon, level)] for what is nearly full. A Mac that is fine shows nothing."""
+    return [(name, "r" if pc >= 90 else "y") for name, pc in zip(("cpu", "ram"), load) if pc >= 80]
 
 
 def header(p, items, srv, muted=False, load=()):
     end = 230
-    for name, pc in zip(("ram", "cpu"), load[::-1]):  # from the right to the left
-        end = int(end - p.width(f"{pc:.0f}", BIG)) // 2 * 2
-        p.text(f"{pc:.0f}", end, 28, 60, BIG, "red" if pc >= 90 else "text")
-        end -= 2 * len(ICONS[name][0]) + 4
-        p.icon(name, end, 28, "red" if pc >= 90 else "blue")
+    for name, level in heavy(load)[::-1]:  # from the right to the left
+        end -= 2 * len(ICONS[name][0])
+        p.icon(name, end, 28, "text", level)
         end -= 8
     site = [("site", "red" if srv[0] == "red" else "grey")] * (srv[0] != "green")
     p.row(site + [(kind if kind != "seen" else "ask", KIND[kind]) for kind, *_ in items if kind != "running"] + [("mute", "dim")] * muted, 10, 28, end)
@@ -713,6 +717,7 @@ def test():
     assert [pc(0, 100), pc(None, 45), pc(80, 10), pc(None, None), pc(0, 0)] == [0, 55, 20, None, 100]
     assert plan_order([("x@a", 9), ("t@a", 0), ("y@a", 80), ("g@a", 53), ("n@a", None)], "g@a big\nt@a\n\nbad") == [
         (True, 53), (False, 0), (False, 80), (False, 9)]
+    assert [heavy(x) for x in [(79, 79), (80, 89.9), (90, 10)]] == [[], [("cpu", "y"), ("ram", "y")], [("cpu", "r")]]
     class Port:  # a button that comes before the answer is kept
         lines = [b"BTN A\n", b"OK\n"]
         write = lambda self, data: None
@@ -724,7 +729,7 @@ def test():
         pal = re.findall(r"0x([0-9A-F]{6})", scene.read_text())
         assert [[pal[n + k] for k in (0, 2, 8, 15, 10)] for n in (0, 16)] == [NOON[2].split(), NIGHT[2].split()]
     for name, rows in ICONS.items():
-        assert len({len(row) for row in rows}) == 1 and set("".join(rows)) <= set(PAINT) | set("#."), name
+        assert len({len(row) for row in rows}) == 1 and set("".join(rows)) <= set(PAINT) | set("#.L"), name
     print("ok")
 
 

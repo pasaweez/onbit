@@ -21,7 +21,7 @@ A small desk companion on an M5Stack Gray. A robot on the screen shows what your
 - Counts agent hours. This is the man-hour for agents: two agents that work for one hour at the same time are 2 agent hours. Sessions and subagents both count, from midnight. A session that waits for its subagent counts too.
 - Shows the tokens you used today, and about what they would cost at API prices.
 - Shows a thin bar along the bottom edge, like a health bar in a game, with one part for each Claude account on your [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) hub: how much of the plan is left. It counts the 5-hour or the weekly limit, whichever has less. It turns amber, then red, when a plan is nearly used up. A larger plan can have a longer part, because 50% of a large plan is more than 80% of a small one.
-- Shows how busy the Mac is: CPU and memory in percent. They turn red at 90.
+- Warns when the Mac is nearly full: a sign for CPU or memory comes up beside the clock, yellow from 80% and red from 90%. A Mac that is fine shows nothing.
 - Has the light of the real sun in Bangkok. The sky, the ground, the hills, and the clouds go from violet to pink, blue, orange, and back, and the sun stands as high as it does outside. The Mac calculates this, so it needs no internet.
 
 ![One, two, three, four, and six sessions](docs/sessions.gif)
@@ -41,8 +41,8 @@ The pictures show example threads and numbers.
 | Amber envelope | A reply you did not read yet |
 | Pale bubble, or a check in the list | A reply you read |
 | Window with a cross | Red: a website is down. Pale: the Mac is offline, or the first check is not done |
-| Chip | CPU of the Mac, in percent |
-| Memory stick | Memory of the Mac, in percent |
+| Chip | The CPU of the Mac is busy, on average for 30 seconds. Yellow: 80% or more. Red: 90% or more |
+| Memory stick | The memory of the Mac is nearly full. The same colors |
 | Hourglass | Agent hours today |
 | Lightning | Tokens today |
 | Bar at the bottom | What is left of each Claude plan. Amber: 50% or less. Red: 20% or less. Dark: used. Grey: the number is more than 15 minutes old |
