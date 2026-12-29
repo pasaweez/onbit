@@ -415,7 +415,7 @@ class Page:
 
 
 def today():
-    return f"{datetime.now():%-d %b %Y}"
+    return f"{datetime.now():%-d %b}"
 
 
 def clock():
@@ -435,15 +435,16 @@ def heavy(load):
 
 
 def header(p, items, srv, muted=False, load=()):
-    end = 230
+    end = int(224 - p.width(today(), BIG)) // 2 * 2
+    p.text(today(), end, 28, 120, BIG, "text")
+    end -= 10
     for name, level in heavy(load)[::-1]:  # from the right to the left
         end -= 2 * len(ICONS[name][0])
-        p.icon(name, end, 22, "text", level)
+        p.icon(name, end, 28, "text", level)
         end -= 8
     site = [("site", "red" if srv[0] == "red" else "grey")] * (srv[0] != "green")
     p.row(site + [(kind if kind != "seen" else "ask", KIND[kind]) for kind, *_ in items if kind != "running"] + [("mute", "dim")] * muted, 10, 28, end)
-    p.text(clock(), 236, 22, 74, BIG, "text", "right")
-    p.text(today(), 210, 36, 100, SMALL, "text", "right")
+    p.text(clock(), 236, 28, 74, BIG, "text", "right")
 
 
 def draw_list(items, srv, error=None, top=0, air=DAYLIGHT, muted=False, load=()):

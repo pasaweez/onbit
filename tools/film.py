@@ -38,7 +38,7 @@ def film(night, part, *steps, ms=50, at=None):
     raw = subprocess.run([SIM, str(ms), s.sky_line(air).decode(), *args], stdout=subprocess.PIPE, check=True).stdout
     size, n, out = 320 * 140 * 3, 0, []
     h = ((18 if night else 6) + part * .12) % 24
-    s.today = lambda: "29 Dec 2026"
+    s.today = lambda: "29 Dec"
     s.clock = lambda: f"{at:%H:%M}" if at else f"{int(h):02}:{int(h % 1 * 60):02}"
     for m, _, sec, busy in steps:
         srv = ("red", "inlay") if m == "fail" else ("green", "")
