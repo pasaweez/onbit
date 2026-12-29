@@ -10,7 +10,7 @@ static const char* MOODS[] = {"off", "idle", "work", "ask", "wait", "done", "fai
 
 static const int STAGE_Y = 38, STAGE_H = 140, PX = 6, GROUND = 126;
 enum { C_SKY, C_BODY, C_GROUND, C_EYE, C_TEAL, C_AMBER, C_INK, C_RED, C_SOIL, C_PINK, C_WHITE, C_DIM, C_GREY, C_GREEN, C_BLUE, C_HILL };
-// Day, then night. mac/status.py draws the header on C_SKY and the footer on C_GROUND: keep them the same.
+// Noon, then night. mac/status.py mixes the sky, ground, bushes, hills, and clouds for the real sun, and draws its text on the same colors.
 static const uint32_t PALETTE[2][16] = {
   {0xCFE9F3, 0xD6EDB9, 0x5FA777, 0x7EE8FF, 0x2F7F97, 0xFFB347, 0x0B1220, 0xE5484D,
    0x4A8C61, 0xF26B8F, 0xFFFFFF, 0x8A5A1E, 0x98A3AD, 0x1F9D61, 0x2F7FD0, 0xA9D3BF},
@@ -167,6 +167,8 @@ static const uint8_t SECONDS[ACTS] = {0, 5, 9, 10, 10, 8, 8, 9, 10, 5, 5, 4, 5, 
 
 static bool night;
 static float dayPart = .5f;  // 0 at the start of this day or night, 1 at its end
+static float high = .8f;     // of the sun or the moon, 0 on the horizon, 1 over your head
+static uint32_t want[16];    // the palette for this minute
 static int load = 1;         // sessions that work now. Each number has its own way to work.
 static int subs = 0;         // subagents that work now: one small robot for each, up to six
 static float grown = 0;      // agent hours today: one flower for each hour, one tree for each ten
@@ -184,10 +186,45 @@ static void jump(float t, float period, float height, Pose& p) {
   } else p.tall = 1 - .2f * sinf((v - .8f) / .2f * 3.14f);
 }
 
-static void sky(float t, float mix) {
+// "SKY <night> <part 0-100> <height 0-100> <light 0-100> <sky> <ground> <bushes> <hills> <clouds>", colors in hex.
+static bool setSky(const char* line) {
+  unsigned n, p, h, light, c[5];
+  if (sscanf(line, "SKY %u %u %u %u %x %x %x %x %x", &n, &p, &h, &light, c, c + 1, c + 2, c + 3, c + 4) != 9) return false;
+  night = n; dayPart = min(p, 100u) / 100.0f; high = min(h, 100u) / 100.0f;
+  const float dark = 1 - min(light, 100u) / 100.0f;
+  for (int i = 0; i < 16; i++) {
+    want[i] = 0;
+    for (int s = 0; s < 24; s += 8) {
+      const int a = PALETTE[0][i] >> s & 255, b = PALETTE[1][i] >> s & 255;
+      want[i] |= (uint32_t)(a + (b - a) * dark) << s;
+    }
+  }
+  static const uint8_t AIR[] = {C_SKY, C_GROUND, C_SOIL, C_HILL, C_WHITE};
+  for (int k = 0; k < 5; k++) want[AIR[k]] = c[k] & 0xFFFFFF;
+  return true;
+}
+
+// The colors of the screen follow want[], so a new light never jumps.
+static void fade(float dt) {
+  static float now[48];
+  static uint32_t set[16];
+  static bool first = true;
+  for (int i = 0; i < 16; i++) {
+    uint32_t rgb = 0;
+    for (int k = 0; k < 3; k++) {
+      float& v = now[i * 3 + k]; const float to = want[i] >> 8 * k & 255;
+      v = first ? to : v + max(-250 * dt, min(250 * dt, to - v));
+      rgb |= (uint32_t)(v + .5f) << 8 * k;
+    }
+    if (first || rgb != set[i]) stage.setPaletteColor(i, set[i] = rgb);
+  }
+  first = false;
+}
+
+static void sky(float t) {
   px.fillSprite(C_SKY);
-  const int x = 24 + dayPart * 272, y = 62 - sinf(dayPart * 3.14f) * 42;
-  if (mix > .5f) {
+  const int x = 24 + dayPart * 272, y = 88 - high * 68;  // low, it is half behind the hills
+  if (night) {
     for (int k = 0; k < 18; k++)
       if (sinf(t * (1 + k % 3 * .6f) + k * 2) > -.6f)
         px.fillRect((k * 71 + 13) % 316, (k * 37 + 5) % 88, 2, 2, k % 3 ? C_GREY : C_WHITE);
@@ -302,7 +339,7 @@ static void bubble(int x, int y, int s, uint8_t c) {
 }
 
 static void drawMascot(Mood mood, uint32_t since) {
-  static float x = 160, goal = 160, tallV, mix = -1;
+  static float x = 160, goal = 160, tallV;
   static uint32_t blinkAt, gazeAt, actAt, last, deskAt;
   static int wasLoad = 1;
   static float desks, jug;  // 0 to 1: the two desks and the windows in the air come and go
@@ -314,17 +351,7 @@ static void drawMascot(Mood mood, uint32_t since) {
   const float dt = min((now - last) / 1000.0f, .1f);
   last = now;
 
-  if (mix != (float)night) {  // day and night fade into each other
-    mix = mix < 0 ? night : night ? min(1.0f, mix + dt * 1.4f) : max(0.0f, mix - dt * 1.4f);
-    for (int i = 0; i < 16; i++) {
-      uint32_t rgb = 0;
-      for (int s = 0; s < 24; s += 8) {
-        const int a = PALETTE[0][i] >> s & 255, b = PALETTE[1][i] >> s & 255;
-        rgb |= (uint32_t)(a + (b - a) * mix) << s;
-      }
-      stage.setPaletteColor(i, rgb);
-    }
-  }
+  fade(dt);
 
   // Choose what to do: a calm pause, then one act, never the same one twice in a row.
   const bool free = mood == IDLE || mood == WAIT;
@@ -499,7 +526,7 @@ static void drawMascot(Mood mood, uint32_t since) {
   desks += (two - desks) * slow; jug += (juggles - jug) * slow;
   c.eyes = p.eyes; c.mouth = p.mouth; c.gx = p.gx; c.gy = p.gy; c.lift = p.lift; c.lamp = p.lamp;
 
-  sky(t, mix);
+  sky(t);
   garden(t, dt);
   const int cx = x + c.dx, G = GROUND + 2;
   const float base = G - c.y;
@@ -632,7 +659,7 @@ static void drawMascot(Mood mood, uint32_t since) {
     case CHASE: {
       const float land = ease((u - .72f) / .12f);
       const int ox = bx + (cx - bx) * land, oy = by + (headY - 5 - by) * land, wing = part(t, land > .9f ? 1.2f : .22f, 0) < .5f ? 8 : 3;
-      if (mix > .5f) { px.fillCircle(ox, oy, wing > 4 ? 7 : 5, C_DIM); px.fillCircle(ox, oy, 3, C_AMBER); }
+      if (night) { px.fillCircle(ox, oy, wing > 4 ? 7 : 5, C_DIM); px.fillCircle(ox, oy, 3, C_AMBER); }
       else { px.fillEllipse(ox - wing + 1, oy, wing, 6, C_PINK); px.fillEllipse(ox + wing - 1, oy, wing, 6, C_PINK); px.fillRect(ox - 1, oy - 6, 3, 12, C_INK); }
       break;
     }
