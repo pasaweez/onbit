@@ -10,7 +10,7 @@ The pictures come from the code that draws the screen, not from a camera. The th
 
 ## What it does
 
-- **Shows the real work.** The robot types when your agent writes code, and reads a book when your agent reads files. It has ten jobs like this.
+- **Shows the real work.** The robot types when your agent writes code, and reads a book when your agent reads files. It has eleven jobs like this.
 - **Calls you.** When an agent asks a question, the robot jumps and plays a tune. When a job is done, it celebrates.
 - **Waits with you.** When a thread waits for you, the robot finds something to do, such as a plant, a rope, or a snack. An amber mark stays on the screen.
 - **Counts the day.** You see the agent hours, the tokens, and about what the tokens would cost at API prices. A garden grows with the agent hours.
@@ -20,7 +20,7 @@ The pictures come from the code that draws the screen, not from a camera. The th
 - **Keeps time.** Press C for a Pomodoro, a countdown, or a stopwatch. The robot reads with you. This works without a Mac too.
 - **Sleeps.** After 15 minutes without work, the robot sleeps and the screen gets dark.
 
-![Ten jobs: code, documents, pictures, reading, the web, commands, thinking, leading helpers, tests, and advice from an owl](docs/jobs.png)
+![Eleven jobs: code, documents, pictures, reading, the web, commands, thinking, leading helpers, tests, advice from an owl, and photos](docs/jobs.png)
 
 ![The list of threads, and the pages of three threads](docs/threads.png)
 

@@ -28,7 +28,8 @@ The job comes from the last tool calls of the agent. The robot changes its pose 
 | Writes code | Types on a laptop |
 | Writes documents | Fills a page |
 | Makes pictures | Paints |
-| Reads files, or looks at pictures | Reads a book |
+| Reads files | Reads a book |
+| Looks at pictures | Goes through photos |
 | Uses the web | Looks at a globe |
 | Runs commands | Hits a button |
 | Uses no tool for a while | Thinks |

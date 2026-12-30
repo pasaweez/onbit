@@ -223,7 +223,7 @@ static int load = 1;         // sessions that work now. Each number has its own 
 static int subs = 0;         // subagents that work now: one small robot for each, up to six
 static float grown = 0;      // agent hours today: one flower for each hour, one tree for each ten
 // What the sessions really do, up to six, from their tool calls. mac/status.py has the same order in JOBS.
-enum Job { ANY, CODING, WRITE, DRAW, READ, WEB, RUN, PONDER, LEAD, TEST, ADVICE, JOB_COUNT };
+enum Job { ANY, CODING, WRITE, DRAW, READ, WEB, RUN, PONDER, LEAD, TEST, ADVICE, LOOK, JOB_COUNT };
 static uint8_t jobs[6];
 static int jobCount = 0;
 static bool catNow;          // tools/sim.cpp calls the cat with this
@@ -460,6 +460,7 @@ static void jobPose(Job job, float t, float out, float dt, int dir, Pose& p) {
       if (robotAsks(t)) { work = part(t, .8f, 0) < .5f ? .5f : .8f; p.mouth = part(t, .4f, 0) < .5f ? TALK : SMALL; }
       else p.tall *= part(t, 1.2f, 0) < .3f ? .95f : 1;  // it nods
       break;
+    case LOOK:   { const float q = part(t, 3.2f, 0); work = .75f; p.eyes = q < .25f ? WIDE : p.eyes; p.gy = q > .6f; p.mouth = q > .7f ? SMILE : SMALL; break; }
     default:     p.lap = 1; p.gy = 1; p.gx = (int)(t * 1.4f) % 3 - 1; p.y = part(t, .26f, 0) < .5f ? 0 : 1; return;
   }
   (dir > 0 ? p.armR : p.armL) = work < 0 ? work : work * out; (dir > 0 ? p.armL : p.armR) = rest * out;
@@ -560,6 +561,21 @@ static void jobTools(Job job, float t, float out, int cx, int G, int hand, int d
         px.fillRect(x + 16, y + 2, 26 + k * 7 % 12, 6, k < now ? C_GREEN : k == now ? C_INK : C_GREY);
       }
       if (now < 4) { const int y = G - 77 + now * 15; for (int i = 0; i <= 8; i++) box(38 + i, hand + 6 + (y - hand - 6) * i / 8, 6, 4, C_INK); }
+      break;
+    }
+    case LOOK: {  // a photo in the hand, and then the next one
+      const int n = (int)(t / 3.2f) % 3, y = G - 84 + (part(t, 3.2f, 0) < .06f ? 4 : 0);
+      box(54, y + 6, 72, 74, C_INK); box(56, y + 8, 68, 70, C_GREY);  // more photos behind it
+      box(48, y, 72, 74, C_INK); box(50, y + 2, 68, 70, C_WHITE); box(54, y + 6, 60, 48, n == 2 ? C_PINK : C_EYE);
+      if (n == 0) {  // mountains
+        px.fillCircle(side(100), y + 18, 6, C_AMBER);
+        px.fillTriangle(side(58), y + 53, side(74), y + 20, side(90), y + 53, C_BLUE); px.fillTriangle(side(80), y + 53, side(96), y + 32, side(112), y + 53, C_GREEN);
+        box(54, y + 48, 60, 6, C_GREEN);
+      } else if (n == 1) {  // a boat
+        box(54, y + 40, 60, 14, C_BLUE); box(82, y + 14, 4, 22, C_INK); px.fillTriangle(side(88), y + 14, side(88), y + 32, side(102), y + 32, C_RED);
+        box(68, y + 34, 32, 4, C_AMBER); box(72, y + 38, 24, 6, C_AMBER);
+      } else art(HEART, 5, side(84) - 20, y + 12, 8, C_RED);
+      box(44, hand + 2, 12, 10, C_INK); box(46, hand + 4, 8, 6, C_PINK);  // the hand on the edge
       break;
     }
     case ADVICE: {  // an owl on a post that knows more

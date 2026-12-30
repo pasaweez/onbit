@@ -173,7 +173,7 @@ def details(tids):
 
 
 # What a session does now. The robot has one pose for each, in this order (enum Job in scene.h).
-JOBS = "any code write draw read web run think lead test advice".split()
+JOBS = "any code write draw read web run think lead test advice look".split()
 STEPS = """select type, status, updated_at, coalesce(json_extract(payload_json, '$.toolName'), ''),
 coalesce(json_extract(payload_json, '$.fileName'), json_extract(payload_json, '$.input.file_path'), ''),
 coalesce(json_extract(payload_json, '$.description'), json_extract(payload_json, '$.input.description'), ''),
@@ -181,6 +181,7 @@ case type when 'command_execution' then substr(json_extract(payload_json, '$.inp
 from orchestration_v2_projection_turn_items
 where thread_id = ? and type in ('command_execution', 'dynamic_tool', 'file_change', 'web_search', 'subagent') order by ordinal desc limit 8"""
 DRAWN, WRITTEN = r"\.(?:svg|png|jpe?g|gif|css|excalidraw|drawio)\b", r"\.(?:md|mdx|txt|docx?|pptx?)\b"
+PICTURE = r"\.(?:png|jpe?g|gif|webp|heic)$"  # an SVG is read as text
 VERBS = {"draw": "draw|redraw|render|sketch|paint|design|screenshot", "web": "browse|download|fetch|open|sign in|log in|click|fill",
          "read": "read|locate|list|show|see|look|find|search|get|inspect|view|print|count|compare|check whether|outline|explore",
          "run": "run|test|build|flash|merge|commit|push|install|start|restart|stop|deploy|check|verify|measure|try|launch|wait|clean|remove|delete",
@@ -212,7 +213,7 @@ def step(kind, tool, file, about, command):
     if kind == "file_change" or tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
         return edits(file)
     if tool in ("Read", "Grep", "Glob", "LS") or "search" in tool:
-        return "read"  # also a picture: to look at one is not to draw one
+        return "look" if re.search(PICTURE, file, re.I) else "read"
     if kind == "command_execution" or "run" in tool:
         if TESTS.search(command):
             return "test"
@@ -1030,7 +1031,7 @@ def test():
                        (("command_execution", "", "", "", "pnpm test"), "test"), (("command_execution", "", "", "", "rg x"), "read"), (("dynamic_tool", "Read", "a.py", "", ""), "read"),
                        (("file_change", "", "spec.md", "", ""), "write"), (("dynamic_tool", "mcp__x__Edit", "a.ts", "", ""), "code"), (("web_search", "", "", "", ""), "web"),
                        (("dynamic_tool", "mcp__t3-code__preview_act", "", "", ""), "web"), (("dynamic_tool", "Skill", "", "", ""), None),
-                       (("dynamic_tool", "Read", "a.png", "", ""), "read"), (("dynamic_tool", "advisor", "", "", ""), "advice"), (("dynamic_tool", "mcp__t3-code__delegate_task", "", "", ""), "lead"),
+                       (("dynamic_tool", "Read", "a.PNG", "", ""), "look"), (("dynamic_tool", "Read", "a.svg", "", ""), "read"), (("dynamic_tool", "advisor", "", "", ""), "advice"), (("dynamic_tool", "mcp__t3-code__delegate_task", "", "", ""), "lead"),
                        (("dynamic_tool", "SendMessage", "", "", ""), "lead"), (("command_execution", "", "", "Fix it and test", "x\nCI=1 pnpm -C web test"), "test"), (("command_execution", "", "", "", "tools/sim/test.sh"), "test"),
                        (("command_execution", "", "", "", "rg pytest src"), "read")]:
         assert step(*args) == want, args
