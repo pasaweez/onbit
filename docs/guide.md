@@ -28,11 +28,13 @@ The job comes from the last tool calls of the agent. The robot changes its pose 
 | Writes code | Types on a laptop |
 | Writes documents | Fills a page |
 | Makes pictures | Paints |
-| Reads files | Reads a book |
+| Reads files, or looks at pictures | Reads a book |
 | Uses the web | Looks at a globe |
 | Runs commands | Hits a button |
 | Uses no tool for a while | Thinks |
-| Leads subagents | Speaks through a megaphone |
+| Leads subagents, or writes to another agent | Speaks through a megaphone |
+| Runs tests or a linter | Checks a list, line by line |
+| Asks the advisor, a stronger model | Asks an owl |
 
 The rules are `step()` and `job()` in `mac/status.py`.
 

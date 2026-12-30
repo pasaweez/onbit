@@ -223,7 +223,7 @@ static int load = 1;         // sessions that work now. Each number has its own 
 static int subs = 0;         // subagents that work now: one small robot for each, up to six
 static float grown = 0;      // agent hours today: one flower for each hour, one tree for each ten
 // What the sessions really do, up to six, from their tool calls. mac/status.py has the same order in JOBS.
-enum Job { ANY, CODING, WRITE, DRAW, READ, WEB, RUN, PONDER, LEAD, JOB_COUNT };
+enum Job { ANY, CODING, WRITE, DRAW, READ, WEB, RUN, PONDER, LEAD, TEST, ADVICE, JOB_COUNT };
 static uint8_t jobs[6];
 static int jobCount = 0;
 static bool catNow;          // tools/sim.cpp calls the cat with this
@@ -433,6 +433,9 @@ static void bubble(int x, int y, int s, uint8_t c) {
 static const float SHEET = 9.5f;       // seconds for one page or one picture
 static float fresh(float t) { return clamp01((t - SHEET + .6f) * 2); }  // then a new sheet comes down over the old one
 static float tipX, tipY;               // the point of the pencil or the brush: from the middle of the robot, over the ground
+static const float LINE = 1.6f;        // seconds for one line of the test list. It has four, and then a short look at all of them
+static int testLine(float t) { return part(t, LINE * 5, 0) * 5; }
+static bool robotAsks(float t) { return part(t, 6, 0) < .4f; }  // then the owl answers
 static void jobPose(Job job, float t, float out, float dt, int dir, Pose& p) {
   auto tip = [&](float x, float y) { const float f = t < .1f ? 1 : 1 - expf(-dt * 14); tipX += (x - tipX) * f; tipY += (y - tipY) * f; };
   float work = 0, rest = 0;  // the arm with the tool, and the other one
@@ -452,6 +455,11 @@ static void jobPose(Job job, float t, float out, float dt, int dir, Pose& p) {
     case RUN:    work = part(t, .9f, 0) < .3f ? .25f : .6f; p.eyes = part(t, 7, 0) > .8f ? WIDE : p.eyes; break;
     case PONDER: work = 1; p.gy = -1; p.gx = part(t, 5, 0) < .7f ? 1 : 0; p.mouth = FLAT; break;
     case LEAD:   work = 1; rest = part(t, 1.6f, 0) < .5f ? .8f : .2f; p.mouth = part(t, .5f, 0) < .5f ? TALK : SMALL; break;
+    case TEST:   { const int k = testLine(t); work = k > 3 ? .5f : 1.6f - .5f * k; p.gy = k > 1 && k < 4; if (k > 3) p.eyes = HAPPY; break; }
+    case ADVICE:
+      if (robotAsks(t)) { work = part(t, .8f, 0) < .5f ? .5f : .8f; p.mouth = part(t, .4f, 0) < .5f ? TALK : SMALL; }
+      else p.tall *= part(t, 1.2f, 0) < .3f ? .95f : 1;  // it nods
+      break;
     default:     p.lap = 1; p.gy = 1; p.gx = (int)(t * 1.4f) % 3 - 1; p.y = part(t, .26f, 0) < .5f ? 0 : 1; return;
   }
   (dir > 0 ? p.armR : p.armL) = work < 0 ? work : work * out; (dir > 0 ? p.armL : p.armR) = rest * out;
@@ -537,6 +545,45 @@ static void jobTools(Job job, float t, float out, int cx, int G, int hand, int d
       box(44, hand - 2, 8, 12, C_INK);
       for (int i = 0; i < 6; i++) { box(50 + i * 4, hand - 4 - i * 2, 4, 16 + i * 4, C_INK); box(50 + i * 4, hand - 2 - i * 2, 4, 12 + i * 4, i > 4 ? C_WHITE : C_AMBER); }
       if (part(t, .5f, 0) < .5f) for (int k = -1; k < 2; k++) for (int i = 0; i < 3; i++) box(80 + i * 4, hand + 2 + k * 14 + k * i * 3, 4, 4, C_RED);
+      break;
+    }
+    case TEST: {  // a list on a board: each line runs, then gets a check
+      static const char* const CHECK[] = {"....#", "...##", "#.##.", "###..", ".#..."};
+      const int now = testLine(t);
+      box(58, G - 14, 6, 16, C_DIM); box(104, G - 14, 6, 16, C_DIM);
+      box(46, G - 92, 76, 80, C_INK); box(48, G - 90, 72, 76, C_AMBER); box(52, G - 84, 64, 66, C_WHITE);
+      box(74, G - 96, 20, 10, C_INK); box(76, G - 94, 16, 6, C_GREY);
+      for (int k = 0; k < 4; k++) {
+        const int y = G - 80 + k * 15, x = side(84) - 28;  // the list reads from left to right on both sides
+        if (k < now) art(CHECK, 5, x, y, 2, C_GREEN);
+        else if (k > now || part(t, .4f, 0) < .5f) px.fillRect(x + 2, y + 2, 6, 6, k == now ? C_AMBER : C_GREY);
+        px.fillRect(x + 16, y + 2, 26 + k * 7 % 12, 6, k < now ? C_GREEN : k == now ? C_INK : C_GREY);
+      }
+      if (now < 4) { const int y = G - 77 + now * 15; for (int i = 0; i <= 8; i++) box(38 + i, hand + 6 + (y - hand - 6) * i / 8, 6, 4, C_INK); }
+      break;
+    }
+    case ADVICE: {  // an owl on a post that knows more
+      static const char* const OWL[] = {"a..........a", "aaa......aaa", "aaaaaaaaaaaa", "awwwwaawwwwa", "wwkkwaawkkww", "wwkkwrrwkkww", "awwwwrrwwwwa", "aaaaaaaaaaaa",
+        "aawwwwwwwwaa", "aawawwawwaaa", "aawwwwwwwwaa", ".aawwwwwwaa.", "..rr....rr.."};
+      static const char* const WHY[] = {".###.", "#...#", "...#.", "..#..", ".....", "..#.."};
+      const bool asks = robotAsks(t);
+      box(80, G - 16, 20, 18, C_INK); box(82, G - 14, 16, 16, C_DIM); box(60, G - 20, 60, 6, C_INK);
+      const bool shut = part(t, 3.1f, 0) < .06f;
+      const int left = side(90) - 24, top = G - 72 + (!asks && part(t, .5f, 0) < .5f ? 2 : 0);  // it moves when it talks
+      for (int fill = 0; fill < 2; fill++) for (int r = 0; r < 13; r++) for (int k = 0; k < 12; k++) {
+        const char d = OWL[r][k];
+        if (d == '.') continue;
+        if (fill) px.fillRect(left + k * 4, top + r * 4, 4, 4, ink(shut && r == 4 && d == 'k' ? 'w' : d));
+        else px.fillRect(left + k * 4 - 2, top + r * 4 - 2, 8, 8, C_INK);  // the thin edge
+      }
+      if (out < 1) break;
+      const int bx = side(asks ? 58 : 90), by = 18;
+      px.fillRoundRect(bx - 16, by - 16, 32, 26, 4, C_WHITE);
+      if (asks) { box(48, by + 8, 6, 4, C_WHITE); box(46, by + 12, 4, 4, C_WHITE); art(WHY, 6, bx - 5, by - 9, 2, C_INK); }
+      else {  // an idea
+        box(88, by + 10, 6, 4, C_WHITE);
+        px.fillCircle(bx, by - 6, 7, C_AMBER); px.fillRect(bx - 4, by + 2, 8, 4, C_INK);
+      }
       break;
     }
     default: break;

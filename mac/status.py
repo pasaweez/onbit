@@ -173,7 +173,7 @@ def details(tids):
 
 
 # What a session does now. The robot has one pose for each, in this order (enum Job in scene.h).
-JOBS = "any code write draw read web run think lead".split()
+JOBS = "any code write draw read web run think lead test advice".split()
 STEPS = """select type, status, updated_at, coalesce(json_extract(payload_json, '$.toolName'), ''),
 coalesce(json_extract(payload_json, '$.fileName'), json_extract(payload_json, '$.input.file_path'), ''),
 coalesce(json_extract(payload_json, '$.description'), json_extract(payload_json, '$.input.description'), ''),
@@ -188,6 +188,12 @@ VERBS = {"draw": "draw|redraw|render|sketch|paint|design|screenshot", "web": "br
 COMMANDS = {"web": r"curl |ego-browser|wget ", "edit": r"write_text|cat >|sed -i|apply_patch|tee ", "run": r"\b(?:test|build|pio|npm|pnpm|docker|gh|git (?:commit|push|merge))\b",
             "read": r"\b(?:rg|grep|cat|ls|find|head|tail|sed -n|git (?:log|diff|show|status))\b"}
 
+# A test run at the start of a command. A path or a search that only has the word "test" in it does not count.
+TESTS = re.compile(r"(?m)(?:^|[;|(]|&&)\s*(?:\w+=\S+\s+)*(?:timeout \d+ )?(?:(?:npx|bunx|uvx|uv run|pnpm exec)\s+(?:-\S+ )*)?"
+                   r"(?:pytest|vitest|playwright test|tsc|eslint|node --test|go test|cargo test|(?:pnpm|npm|yarn|bun|turbo)\b[^\n|;&]{0,50}\b(?:test|lint|typecheck|check|e2e)\b"
+                   r"|(?:python3?|uv run|bash|sh)\s+\S*test\w*\.(?:py|sh)\b|\S+/test\.sh\b)")
+AGENTS = {"delegate_task", "SendMessage", "Workflow", "t3_thread_send", "t3_thread_launch", "create_threads"}  # they give work to another agent
+
 
 def edits(text):
     """The kind of file that an edit is about."""
@@ -197,13 +203,19 @@ def edits(text):
 def step(kind, tool, file, about, command):
     """The job of one tool call, or None if it says nothing."""
     tool = tool.rpartition("__")[2]
+    if tool == "advisor":
+        return "advice"
+    if kind == "subagent" or tool in AGENTS:
+        return "lead"
     if kind == "web_search" or re.match("Web|preview_|browser", tool):
         return "web"
     if kind == "file_change" or tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
         return edits(file)
     if tool in ("Read", "Grep", "Glob", "LS") or "search" in tool:
-        return "draw" if re.search(DRAWN, file) else "read"
+        return "read"  # also a picture: to look at one is not to draw one
     if kind == "command_execution" or "run" in tool:
+        if TESTS.search(command):
+            return "test"
         found = next((j for j, v in VERBS.items() if re.match(rf"(?:{v})\b", about, re.I)), None) or next((j for j, v in COMMANDS.items() if re.search(v, command)), "run")
         return edits(command) if found == "edit" else found
     return "draw" if "html" in tool or tool == "Artifact" else None
@@ -211,8 +223,10 @@ def step(kind, tool, file, about, command):
 
 def job(steps, now):
     """The job of one session from its last tool calls, the newest first. The most frequent one wins, so the robot does not jump between poses."""
-    if any(s[0] == "subagent" and s[1] == "running" for s in steps):
-        return "lead"
+    now_runs = {step(s[0], *s[3:]) for s in steps if s[1] == "running"}
+    for long in ("advice", "test", "lead"):  # these take minutes, so they win over the calls before them
+        if long in now_runs:
+            return long
     if not steps:
         return "think"
     if all(s[1] != "running" for s in steps) and (now - when(steps[0][2])).total_seconds() > 20:
@@ -1013,15 +1027,19 @@ def test():
     assert gist(["ok\nEN: It `works`.", "EN: Old."]) == "It works." and gist(["## Hi [x](y)\nmore"]) == "Hi x" and gist([]) == ""
     for args, want in [(("command_execution", "", "", "Read the loop", "cat a.py"), "read"), (("command_execution", "", "", "Add the bar", "cat > bar.svg"), "draw"),
                        (("command_execution", "", "", "Update the README", "x README.md"), "write"), (("command_execution", "", "", "Fix it", "a.py b.md"), "code"),
-                       (("command_execution", "", "", "", "pnpm test"), "run"), (("command_execution", "", "", "", "rg x"), "read"), (("dynamic_tool", "Read", "a.py", "", ""), "read"),
+                       (("command_execution", "", "", "", "pnpm test"), "test"), (("command_execution", "", "", "", "rg x"), "read"), (("dynamic_tool", "Read", "a.py", "", ""), "read"),
                        (("file_change", "", "spec.md", "", ""), "write"), (("dynamic_tool", "mcp__x__Edit", "a.ts", "", ""), "code"), (("web_search", "", "", "", ""), "web"),
-                       (("dynamic_tool", "mcp__t3-code__preview_act", "", "", ""), "web"), (("dynamic_tool", "Skill", "", "", ""), None)]:
+                       (("dynamic_tool", "mcp__t3-code__preview_act", "", "", ""), "web"), (("dynamic_tool", "Skill", "", "", ""), None),
+                       (("dynamic_tool", "Read", "a.png", "", ""), "read"), (("dynamic_tool", "advisor", "", "", ""), "advice"), (("dynamic_tool", "mcp__t3-code__delegate_task", "", "", ""), "lead"),
+                       (("dynamic_tool", "SendMessage", "", "", ""), "lead"), (("command_execution", "", "", "Fix it and test", "x\nCI=1 pnpm -C web test"), "test"), (("command_execution", "", "", "", "tools/sim/test.sh"), "test"),
+                       (("command_execution", "", "", "", "rg pytest src"), "read")]:
         assert step(*args) == want, args
     t0 = when("2026-01-01T00:01:00.000Z")
     did = lambda tool, status="completed", at="00:58", kind="dynamic_tool": (kind, status, f"2026-01-01T00:{at}.000Z", tool, "a.py", "", "")
     assert job([did("Read", at="00:59"), did("Edit"), did("Edit"), did("Edit")], t0) == "code"  # one look at a file changes nothing
     assert job([did("Read", at="00:59"), did("Read"), did("Edit")], t0) == "read" and job([did("Read", at="00:20")], t0) == "think" and job([], t0) == "think"
     assert job([did("Read", at="00:20", status="running")], t0) == "read" and job([did("Read"), did("", "running", kind="subagent")], t0) == "lead"
+    assert job([did("advisor", "running"), did("", "running", kind="subagent"), *[did("Read")] * 6], t0) == "advice"  # the session itself waits for the advisor
     assert job_line([]) == b"JOB 0\n" and job_line(["draw", "run", "read"]) == b"JOB 3 6 4\n"
     with tempfile.TemporaryDirectory() as d:
         f = pathlib.Path(d) / "sites"

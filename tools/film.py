@@ -91,7 +91,7 @@ if __name__ == "__main__":
         JOBS = j,
         jobs.append(film(j in ("think", "lead"), 30, ("work", "calm", 8.6))[-1])
     JOBS = "any",
-    sheet(jobs, 4, R / "docs/jobs.png")
+    sheet(jobs, 5, R / "docs/jobs.png")
     timers = []
     for state, night, m, sec in (("1 0 0 0 0", 0, "idle", 3), ("2 0 400 0 1", 0, "work", 6), ("2 0 60 1 4", 0, "work", 6), ("2 5 900 0 0", 1, "wait", 6)):
         os.environ["TIMER"] = state  # see tools/sim/sim.cpp
