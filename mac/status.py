@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["pyserial", "pillow", "psutil", "pyobjc-framework-Cocoa", "pyobjc-framework-CoreText"]
+# dependencies = ["pyserial", "pillow", "psutil", "pyobjc-framework-Cocoa; sys_platform == 'darwin'", "pyobjc-framework-CoreText; sys_platform == 'darwin'"]
 # ///
 """Shows T3 Code threads that wait for the owner, and the home server, on an M5Stack.
 
@@ -1047,8 +1047,9 @@ def test():
         assert sites(f) == {}
         f.write_text("https://www.example.com/a\nhttp://shop.example.org\n\nnot-an-address\n")
         assert sites(f) == {"example": "https://www.example.com/a", "shop": "http://shop.example.org"}
-    p = Page(40, DAYLIGHT)
-    assert len(p.wrap("one two three " * 20, 296, 3)) == 3 and all(p.width(x, OTHER) <= 296 for x in p.wrap("ทดสอบ" * 20, 296, 9))
+    if sys.platform == "darwin":  # macOS draws the text. CI runs on Linux and skips this one check
+        p = Page(40, DAYLIGHT)
+        assert len(p.wrap("one two three " * 20, 296, 3)) == 3 and all(p.width(x, OTHER) <= 296 for x in p.wrap("ทดสอบ" * 20, 296, 9))
     db.executescript("delete from orchestration_v2_projection_runs; delete from orchestration_v2_projection_subagents; delete from orchestration_v2_projection_threads;")
     noon = datetime(2026, 1, 1, 12).astimezone()
     z = lambda h: (noon + timedelta(hours=h - 12)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
