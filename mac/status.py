@@ -940,10 +940,17 @@ def dress_run():
             clock_[0] += 31 if then in ("late", "stop") else 1
             return f"BTN {button}\n".encode() if button else b""
 
+    class Blank:  # CI runs on Linux, where nothing can draw the text
+        def __init__(self, *_, **__): pass
+        def __getattr__(self, _): return lambda *_, **__: 0
+        def png(self): return b""
+
     items, g = [], globals()
     with tempfile.TemporaryDirectory() as d:
         fake = {"connect": Port, "read": lambda: (list(items), 2, 1.0, [], seen.get("error")), "server": lambda: ("green", ""), "details": lambda tids: {},
                 "usage": lambda now: None, "computer": lambda: (1, 1), "HUB": pathlib.Path(d) / "no", "OUTFIT": pathlib.Path(d) / "outfit", "POLL": 0.5}
+        if sys.platform != "darwin":
+            fake["Page"] = Blank
         real, real_time, old = {k: g[k] for k in fake}, time.time, sys.stdout
         g.update(fake)
         time.time = lambda: clock_.__setitem__(0, clock_[0] + .01) or clock_[0]
@@ -1047,7 +1054,7 @@ def test():
         assert sites(f) == {}
         f.write_text("https://www.example.com/a\nhttp://shop.example.org\n\nnot-an-address\n")
         assert sites(f) == {"example": "https://www.example.com/a", "shop": "http://shop.example.org"}
-    if sys.platform == "darwin":  # macOS draws the text. CI runs on Linux and skips this one check
+    if sys.platform == "darwin":  # CI runs on Linux and skips this check
         p = Page(40, DAYLIGHT)
         assert len(p.wrap("one two three " * 20, 296, 3)) == 3 and all(p.width(x, OTHER) <= 296 for x in p.wrap("ทดสอบ" * 20, 296, 9))
     db.executescript("delete from orchestration_v2_projection_runs; delete from orchestration_v2_projection_subagents; delete from orchestration_v2_projection_threads;")
