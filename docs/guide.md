@@ -219,6 +219,15 @@ uv run --with pyserial --no-project python tools/wifi.py
 mac/start.sh
 ```
 
+The last line says how it went:
+
+| Answer | What to do |
+|---|---|
+| `time is set` | Nothing. It works. |
+| `4WAY_HANDSHAKE_TIMEOUT` or `AUTH_FAIL` | Most often a wrong password. Run it again. |
+| `NO_AP_FOUND` | Check the name. The network must be 2.4 GHz. |
+| `no time` | The board is on the network, but the time server does not answer. |
+
 It needs 2.4 GHz Wi-Fi. The password stays in the board, not encrypted, so a guest network is a good choice. To remove it, run the same and give no name. Without Wi-Fi the clock still works after the Mac was connected, until the power goes off. After that the sign shows `--:--`, and the farm goes on.
 
 The time is for Bangkok. For another place, change `ZONE` in `firmware/src/main.cpp`.

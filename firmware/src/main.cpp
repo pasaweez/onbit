@@ -44,11 +44,14 @@ static const uint32_t SYNC_MS = 6 * 3600000, TRY_MS = 30000, AGAIN_MS = 5 * 6000
 static bool knownTime() { return time(nullptr) > 1700000000; }
 static uint32_t localTime() { return knownTime() ? time(nullptr) + ZONE : 10 * 3600 + millis() / 1000; }  // not known: the farm starts at 10 in the morning
 static void syncClock(uint32_t now) {
-  static uint32_t nextAt = 0, triedAt; static bool trying;
+  static uint32_t nextAt = 0, triedAt; static bool trying, listens;
+  static volatile uint8_t why;  // the reason of the last failed try, from the Wi-Fi driver
   if (!trying) {
     if ((int32_t)(now - nextAt) < 0) return;
     const String name = saved.getString("ssid", "");
     if (!name.length()) { nextAt = now + AGAIN_MS; return; }
+    if (!listens) { listens = true; WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t e) { why = e.wifi_sta_disconnected.reason; }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED); }
+    why = 0;
     WiFi.persistent(false); WiFi.mode(WIFI_STA); WiFi.begin(name.c_str(), saved.getString("pass", "").c_str());
     sntp_set_sync_status(SNTP_SYNC_STATUS_RESET);
     configTime(0, 0, "pool.ntp.org", "time.google.com");
@@ -57,7 +60,8 @@ static void syncClock(uint32_t now) {
   }
   const bool done = sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED;
   if (!done && now - triedAt < TRY_MS) return;
-  Serial.printf("WIFI %s, free memory %u\n", done ? "time is set" : WiFi.status() == WL_CONNECTED ? "no time" : "no network", (unsigned)ESP.getFreeHeap());
+  // NO_AP_FOUND: no such name on 2.4 GHz. AUTH_FAIL or a HANDSHAKE_TIMEOUT: most often a wrong password.
+  Serial.printf("WIFI %s %s, free memory %u\n", done ? "time is set" : WiFi.status() == WL_CONNECTED ? "no time" : "no network:", done || !why ? "" : WiFi.disconnectReasonName((wifi_err_reason_t)why), (unsigned)ESP.getFreeHeap());
   esp_sntp_stop(); WiFi.disconnect(true); WiFi.mode(WIFI_OFF);
   trying = false; nextAt = now + (done ? SYNC_MS : AGAIN_MS);
 }
