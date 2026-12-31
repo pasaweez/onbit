@@ -200,3 +200,55 @@ uvx --from esptool python tools/backup.py /dev/cu.usbserial-XXXX <folder>
 ```
 
 The file can hold old Wi-Fi passwords, so keep it private.
+
+## Clock mode
+
+With no data from a Mac for 30 seconds, or on a phone charger, the board is a desk clock. There is no button for it. When the Mac sends data again, the robot screen comes back.
+
+![The robot at the field, on its walk to the mine, at the river, and in bed](farm.gif)
+
+**So a farm on the screen also means: the Mac side does not run.** If you did not stop it, look in `~/Library/Logs/onbit.log`.
+
+### Give it the time
+
+The board has no clock that lives without power. Give it your Wi-Fi once, and it gets the time after each start:
+
+```sh
+launchctl remove onbit
+uv run --with pyserial --no-project python tools/wifi.py
+mac/start.sh
+```
+
+It needs 2.4 GHz Wi-Fi. The password stays in the board, not encrypted, so a guest network is a good choice. To remove it, run the same and give no name. Without Wi-Fi the clock still works after the Mac was connected, until the power goes off. After that the sign shows `--:--`, and the farm goes on.
+
+The time is for Bangkok. For another place, change `ZONE` in `firmware/src/main.cpp`.
+
+### What the robot does
+
+| Minute of the hour | Place |
+|---|---|
+| 0 to 25 | The field. It picks, sows, and waters six beds, one after the other. |
+| 25 to 39 | A trip: town, mine, or beach |
+| 39 to 52 | A trip: river, barn, or forest |
+| 52 to 60 | Home. It cooks, eats, and reads. |
+
+The trips change each hour, so three hours show every place. From 22:00 to 6:00 it sleeps, and the screen is darker.
+
+What grows:
+
+- **In an hour:** the plants go from seed to fruit, and the box fills. On the beach a sandcastle gets ready.
+- **In a day:** each trip to the river puts a fish in the tank at home, up to four.
+- **In a week:** one new thing at home, seven in all. The first day is saved when the board first knows the time.
+
+| Button | Clock mode |
+|---|---|
+| A | Go to the next place now. After three minutes the plan goes on. |
+| B | Pet the robot |
+| C | Open the timer |
+
+### Change it
+
+- The plan of the hour is `plan()` in `firmware/src/farm.h`, and the hours of sleep are at its top.
+- The places are drawn by `tools/farm_art.py`. Run it, then flash. If you move a place, move its path in `WAY` in `farm.h` too.
+- The robot has no hat here: at this size a hat is a few dots.
+- To turn the mode off, revert the commit that added it, and flash.

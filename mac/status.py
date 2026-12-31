@@ -821,6 +821,7 @@ def connect():
     port.open()
     time.sleep(2)  # opening can reset the board
     print(f"connected {found[0]}", flush=True)
+    say(port, b"TIME %d\n" % (time.time() + datetime.now().astimezone().utcoffset().total_seconds()))  # for the clock mode, when this Mac goes away
     return port
 
 
