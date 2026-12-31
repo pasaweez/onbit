@@ -91,21 +91,16 @@ static int visits(Place p, uint32_t s) {  // how often today, with this one
   return n;
 }
 
-// ---- the light: what each hour does to the colors
-static void light(uint32_t s, bool room, bool bed, float shown, int beat) {
-  static const struct { float h, r, g, b; } SKY[] = {{0, .34f, .40f, .74f}, {5, .34f, .40f, .74f}, {6.2f, .92f, .72f, .74f}, {7.5f, 1, .95f, .88f}, {9, 1, 1, 1}, {16, 1, 1, 1}, {17.6f, 1, .80f, .60f}, {18.4f, .80f, .58f, .68f}, {19.5f, .42f, .46f, .80f}, {24, .34f, .40f, .74f}};
-  const float h = s % 86400 / 3600.0f;
-  int k = 0; while (h >= SKY[k + 1].h) k++;
-  const float q = (h - SKY[k].h) / (SKY[k + 1].h - SKY[k].h);
-  float c[3] = {SKY[k].r + q * (SKY[k + 1].r - SKY[k].r), SKY[k].g + q * (SKY[k + 1].g - SKY[k].g), SKY[k].b + q * (SKY[k + 1].b - SKY[k].b)};
-  const bool dark = c[0] < .85f;
-  if (room) { c[0] = c[1] = c[2] = 1; if (bed) { c[0] = .42f; c[1] = .42f; c[2] = .66f; } }
+// ---- the light. It is always day here, also in the evening: the owner chose that over the real sun, which the robot screen follows.
+// Only the bedroom gets dark, while the robot sleeps.
+static void light(bool bed, float shown, int beat) {
+  const float c[3] = {bed ? .42f : 1, bed ? .42f : 1, bed ? .66f : 1};
   for (int i = 1; i < 256; i++) {
     uint32_t rgb = i < COLORS ? RGB[i] : pix[i * 3] << 16 | pix[i * 3 + 1] << 8 | pix[i * 3 + 2];
     if (i >= GLINT && i <= GLINT3) rgb = RGB[GLINT + (i - GLINT + beat) % 3];
     float t[3] = {c[0], c[1], c[2]};
-    if (i == GLASS) { if (room) rgb = dark ? 0x2A3266 : 0x9ADCF5; else if (dark) { rgb = 0xFFD36A; t[0] = t[1] = t[2] = 1; } }
-    if (i >= SIGN0 && i <= SIGN5) t[0] = t[1] = t[2] = bed ? .62f : dark ? .85f : 1;  // by night the sign is not a lamp
+    if (i == GLASS && bed) rgb = 0x2A3266;
+    if (i >= SIGN0 && i <= SIGN5) t[0] = t[1] = t[2] = bed ? .62f : 1;  // by night the sign is not a lamp
     else for (float& v : t) v *= shown;
     if (i == EYE) t[0] = t[1] = t[2] = shown;
     const int r = (rgb >> 16) * t[0], g = (rgb >> 8 & 255) * t[1], b = (rgb & 255) * t[2];
@@ -230,8 +225,8 @@ struct Farm {
     if (petted && ms - petAt < 2500) { const float v = (ms - petAt) / 2500.0f; for (int k = -1; k < 2; k++) SPR(HEART, x + k * 11, y - 16 - v * 12 - (k ? 0 : 4)); }
     sign(s, known, t);
 
-    const int key = s / 60 * 6 + (int)(t / .55f) % 3 + (room >= 0) * 3;  // the colors change each minute, with the water, and in a door
-    if (key != was || fade < 1 || lit != bed) { was = key; lit = bed; light(s, room >= 0, bed, fade, (int)(t / .55f) % 3); redraw = true; }
+    const int key = (int)(t / .55f) % 3;  // the colors change with the water, in a door, and in bed
+    if (key != was || fade < 1 || lit != bed) { was = key; lit = bed; light(bed, fade, (int)(t / .55f) % 3); redraw = true; }
   }
   bool lit = false;
 
@@ -242,7 +237,7 @@ struct Farm {
                                            {"..............", ".....CCCCCCC.B", ".B.CCBBCCCCCCB", ".CCCCBBCCBBCC.", "CkCCCCCCCBBCC.", "CCCCCCCCCCCCC.", "qqCCqqCC..CC..", "...C..C...C.C.", "...B..B...B.B."}};
     static const char* const HEN[2][7] = {{"..r....", ".CC....", "yCk..C.", ".CCCCC.", ".CCCCC.", "..CCC..", "..y.y.."}, {".......", ".......", "....CC.", ".CCCCC.", "rCCCCC.", "yCkCC..", "..y.y.."}};
     static const char* const FLY[2][3] = {{"p.p", "pkp", "p.p"}, {".p.", ".k.", ".p."}};
-    const int m = s / 60 % 60, hour = s / 3600 % 24; const bool night = hour >= 20 || hour < 6;
+    const int m = s / 60 % 60;
     for (int k = 0; k < 6; k++) { const float g = grown(k, s); for (int r = 0; r < 3; r++) plant(k, g, 76 + k * 13, 68 + r * 14); }
     // the box beside the field: one kind for each bed that is picked in this hour, empty when the robot takes it along
     const bool carries = walking && in == FIELD;
@@ -250,7 +245,7 @@ struct Farm {
       rect(48, 88, 16, 10, WOODD); rect(49, 90, 14, 7, WOOD); rect(49, 93, 14, 1, WOODD);
       for (int k = 0; k < 6; k++) if (m < 25 && s % 3600 >= (uint32_t)(FIRST + k * PICK + PICK / 4)) { rect(49 + k * 7 / 3, 87 + k % 2, 2, 3, FRUIT[k][0]); dot(49 + k * 7 / 3, 87 + k % 2, FRUIT[k][1]); }
     }
-    if (!night) {
+    {
       for (int k = 0; k < 2; k++) { const float v = part(t, 60, k * .45f); const bool back = v > .5f; SPR(COWS[part(t, 9, k * .4f) < .45f], (int)(90 + k * 26 + (back ? 1 - v : v) * 34), 192 + k * 22, !back); }
       for (int k = 0; k < 3; k++) { const float v = part(t, 24 + k * 7, k * .3f); const bool back = v > .5f; SPR(HEN[part(t, 1.4f, k * .3f) < .5f], (int)(62 + k * 9 + (back ? 1 - v : v) * 22), 206 + k * 8, !back); }
       for (int k = 0; k < 4; k++) SPR(FLY[part(t, .4f, k * .3f) < .5f], (int)(80 + k * 95 + sinf(t * .5f + k) * 18), (int)(110 + k % 2 * 34 + sinf(t * 1.3f + k * 2) * 8));
@@ -258,7 +253,7 @@ struct Farm {
         const float v = part(t, 40, k * .5f); const bool back = v > .5f; Look n; n.face = back ? LEFT : RIGHT; n.step = part(t, .5f) < .5f ? 1 : 2;
         robot(334 + (back ? 1 - v : v) * 2 * 60, 119 + k * 9, n, k ? COW : PINL, k ? BLU : PUR);
       }
-    } else for (int k = 0; k < 14; k++) if (sinf(t * 1.1f + k * 2.4f) > .1f) dot(20 + k * 33 + sinf(t * .4f + k) * 9, 70 + k * 37 % 90 + cosf(t * .5f + k * 2) * 7, YELL);  // fireflies
+    }
     { Look n; n.talk = in == TOWN && !walking && part(t, 3) < .4f; robot(450, 92, n, PINL, PIN); rect(422, 94, 55, 16, WOODD); rect(423, 95, 53, 14, WOOD); rect(423, 95, 53, 2, SIGN1);
       for (int k = 0; k < 4; k++) { rect(425 + k * 13, 90, 12, 7, WOODD); rect(426 + k * 13, 91, 10, 5, WOOD); for (int q = 0; q < 3; q++) { rect(426 + k * 13 + q * 3, 88, 3, 3, FRUIT[k][0]); dot(426 + k * 13 + q * 3, 88, FRUIT[k][1]); } } }
 

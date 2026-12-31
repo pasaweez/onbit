@@ -241,7 +241,7 @@ The time is for Bangkok. For another place, change `ZONE` in `firmware/src/main.
 | 39 to 52 | A trip: river, barn, or forest |
 | 52 to 60 | Home. It cooks, eats, and reads. |
 
-The trips change each hour, so three hours show every place. From 22:00 to 6:00 it sleeps, and the screen is darker.
+The trips change each hour, so three hours show every place. From 22:00 to 6:00 it sleeps, and the screen is darker. At all other hours it is day on the farm: the light does not follow the sun here.
 
 What grows:
 

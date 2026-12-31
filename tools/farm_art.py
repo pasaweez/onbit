@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw, ImageFont
 R = pathlib.Path(__file__).parents[1]
 W, H = 480, 240
 O = "5A3520"  # the dark edge of wood
-# These colors change on the board: windows get light at night, and the three lights on the water take turns. Same numbers in farm.h.
+# These colors change on the board: the window gets dark when the robot sleeps, and the three lights on the water take turns. Same numbers in farm.h.
 SPECIAL = {"9ADCF5": 1, "BFE6F0": 2, "BFE6F1": 3, "BFE6F2": 4}
 FIRST = 64  # colors before this one belong to farm.h
 LETTERS = "0123456789 ADFJMNOSTWabcdeghilnoprtuvy"
