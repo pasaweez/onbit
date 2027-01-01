@@ -77,15 +77,21 @@ static void drawClock(uint32_t now) {
   }
   farm::robotFarm.draw(s, knownTime(), now, weeks);
   // Sends only the rows that changed. A new light or a moving camera changes them all.
-  static uint8_t shown[farm::H][farm::W]; static uint16_t out[2][320];
+  // It keeps a checksum of each row, not the last picture: those 19 KB are needed so that a tune and the PNG decoder fit in memory together.
+  static uint32_t shown[farm::H]; static uint16_t out[2][320];
+  bool send = false;
   M5.Display.startWrite();
   for (int r = 0; r < 240; r++) {
-    if (!farm::redraw && !memcmp(shown[r / 2], farm::at[r / 2], farm::W)) continue;
+    if (r % 2 == 0) {  // one row of dots is two rows of the screen
+      const uint32_t sum = esp_rom_crc32_le(0, farm::at[r / 2], farm::W);
+      send = farm::redraw || sum != shown[r / 2]; shown[r / 2] = sum;
+    }
+    if (!send) continue;
     farm::line(r, out[r & 1]);
     M5.Display.pushImage(0, r, 320, 1, (const lgfx::rgb565_t*)out[r & 1]);
   }
   M5.Display.endWrite();
-  memcpy(shown, farm::at, sizeof shown); farm::redraw = false;
+  farm::redraw = false;
   clockMs = millis() - now;
 }
 
@@ -103,10 +109,10 @@ struct Note { float hz, at, len; };
 static const Note TUNE_ASK[] = {{783.99f, 0, .5f}, {1174.66f, .15f, .7f}, {783.99f, .56f, .5f}, {1174.66f, .71f, 1.2f}};
 static const Note TUNE_DONE[] = {{659.26f, 0, .5f}, {783.99f, .11f, .6f}, {1046.50f, .24f, 1.4f}};
 static const Note TUNE_TIME[] = {{880, 0, .3f}, {880, .3f, .3f}, {1318.51f, .6f, 1.1f}};
-// A tune needs one free piece of memory, 2 bytes for each sample. With the Wi-Fi code and the picture decoder in memory, the largest piece
-// is 45 KB (the line "FARM" shows it). At 12000 the 1.9 s of TUNE_ASK need 46 KB, and the board was silent. At 10000 they need 38 KB.
-// Not under 8000: the highest tone in the tunes is 3970 Hz, and a tone needs two samples.
-static const int RATE = 10000;
+// A tune needs one free piece of memory, 2 bytes for each sample: 31 KB for the 1.9 s of TUNE_ASK. The PNG decoder keeps 45 KB after the
+// first picture, and the largest piece is then 39 KB (measured, the line "FARM" shows it). Without room for both, the answer is "ERR sound" or "ERR png". After you add a large array, test a picture, then "SND ask 180".
+// Not lower: the highest tone in the tunes is 3970 Hz, and a tone needs two samples.
+static const int RATE = 8000;
 static int16_t* tune;
 
 static void stopTune() {
@@ -232,7 +238,7 @@ void loop() {
       const int cut = line.indexOf('\t');
       saved.putString("ssid", line.substring(5, cut)); saved.putString("pass", line.substring(cut + 1)); Serial.println("OK");
     }
-    else if (line == "FARM") Serial.printf("FARM %u ms, free memory %u, least %u, largest piece %u\n", (unsigned)clockMs, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+    else if (line == "FARM") Serial.printf("FARM %u ms, free memory %u, least %u, largest piece %u\n", (unsigned)clockMs, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
     else if (line == "SHOT") {
       Serial.printf("SHOT %u %u %u\n", (unsigned)stage.bufferLength(), (unsigned)drawMs, (unsigned)M5.Display.getBrightness());
       Serial.write((uint8_t*)stage.getBuffer(), stage.bufferLength());
