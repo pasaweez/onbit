@@ -313,6 +313,9 @@ NIGHT, BLUE = (-14, 0, "232A5C 1E3A3A 152B2C 2F3A72 F2F0E6"), (-6, .2, "4A4685 2
 NOON = (25, 1, "CFE9F3 5FA777 4A8C61 A9D3BF FFFFFF")
 MORNING = NIGHT, BLUE, (-1, .6, "F0A3A6 57785F 446350 C08AA0 FFE0DC"), (5, .85, "FBD0B4 74A070 5A8659 DDB9A8 FFF4EA"), (12, .95, "E8E6DC 68A674 508B5F C4CDB8 FFFFFF"), NOON
 EVENING = NIGHT, BLUE, (-1, .6, "EE9A78 5A7355 445E48 B9708A FFD9C0"), (5, .85, "F8BC7E 7C9C60 607F50 DBA47C FFF0DC"), (12, .95, "F3DDB2 70A56C 548A5B CFC79F FFFAF0"), NOON
+# The dot theme is dark all day: the sky, ground, small dots, large dots, and white. The board draws the picture, snowNight() in scene.h.
+DOTS = "12130F 12130F 55564F 8C8D84 F2F0E6"
+THEME = CONFIG / "theme"  # has the word "dots" for the dot theme. Without it: the landscape
 USAGE = pathlib.Path.home() / ".t3/userdata/usage-summary-cache-v1.json"
 HUB = CONFIG / "hub-url"  # one line, the address of the CLIProxyAPI hub
 ACCOUNTS = CONFIG / "accounts"  # one email in a line, and "big" after it for a large plan
@@ -420,8 +423,32 @@ def skin_line(wear):
     return f"SKIN {HATS.index(wear[0])} {wear[1]}\n".encode()
 
 
+def themed(a, path=THEME):
+    """The light of this minute in the saved theme. The moon of the dot theme goes as far as the real sun or moon."""
+    return a | {"night": True, "light": 0, "colors": DOTS.split(), "dots": True} if dotted(path) else a
+
+
+def dotted(path=THEME):
+    try:
+        return path.read_text().strip() == "dots"
+    except (OSError, ValueError):
+        return False
+
+
+def switch(path=THEME):
+    """The other theme, saved at once."""
+    try:  # run() reads an OSError as a lost board
+        if dotted(path):
+            path.unlink()
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("dots\n")
+    except OSError as e:
+        print(f"theme not saved: {e}", flush=True)
+
+
 def sky_line(a):
-    return f"SKY {a['night']:d} {a['part']} {a['up']} {a['light']} {' '.join(a['colors'])}\n".encode()
+    return f"SKY {a['night']:d} {a['part']} {a['up']} {a['light']} {' '.join(a['colors'])} {a.get('dots', False):d}\n".encode()
 
 
 def dark(color):
@@ -851,7 +878,9 @@ def run():
             port = port or connect()
             items, subs, hours, jobs, error = read()
             old = view
-            if button == "M":
+            if button == "M" and view == "dress":
+                switch(THEME)
+            elif button == "M":
                 muted = not muted
                 if not muted:
                     say(port, b"SND done %d\n" % VOLUME)
@@ -872,7 +901,7 @@ def run():
             if subs or event or any(i[0] == "running" for i in items):
                 busy = time.time()
             m = mood(items, srv, event, time.time() - busy > DIM_AFTER)
-            now = sky(datetime.now())
+            now = themed(sky(datetime.now()), THEME)
             load = computer()
             want = {"sky": sky_line(now), "skin": skin_line(wears(room or outfit(OUTFIT), datetime.now())), "dim": b"DIM %d\n" % dims(time.time(), busy, touched, m)}
             info = details([i[3] for i in items]) if view == "list" else details([sel]) if view == "thread" else {}
@@ -923,7 +952,7 @@ def dress_run():
 
     class Port:
         answers = []
-        steps = [("H", None), ("A", None), ("B", None), ("C", None), ("H", None), ("A", "ask"), (None, "error"), (None, "late"), (None, "stop")]
+        steps = [("H", None), ("A", None), ("M", None), ("B", None), ("C", None), ("H", None), ("A", "ask"), (None, "error"), (None, "late"), (None, "stop")]
 
         def write(self, data):
             sent.append(data)
@@ -949,7 +978,7 @@ def dress_run():
     items, g = [], globals()
     with tempfile.TemporaryDirectory() as d:
         fake = {"connect": Port, "read": lambda: (list(items), 2, 1.0, [], seen.get("error")), "server": lambda: ("green", ""), "details": lambda tids: {},
-                "usage": lambda now: None, "computer": lambda: (1, 1), "HUB": pathlib.Path(d) / "no", "OUTFIT": pathlib.Path(d) / "outfit", "POLL": 0.5}
+                "usage": lambda now: None, "computer": lambda: (1, 1), "HUB": pathlib.Path(d) / "no", "OUTFIT": pathlib.Path(d) / "outfit", "THEME": pathlib.Path(d) / "theme", "POLL": 0.5}
         if sys.platform != "darwin":
             fake["Page"] = Blank
         real, real_time, old = {k: g[k] for k in fake}, time.time, sys.stdout
@@ -964,6 +993,11 @@ def dress_run():
             sys.stdout, time.time = old, real_time
             g.update(real)
         saved = (pathlib.Path(d) / "outfit").read_text()
+        assert dotted(pathlib.Path(d) / "theme")
+        switch(pathlib.Path(d) / "theme")
+        assert not dotted(pathlib.Path(d) / "theme")
+    skies = [s.split()[-1] for s in sent if s.startswith(b"SKY")]
+    assert skies[0] == b"0" and skies[-1] == b"1", skies  # hold B in the room
     worn = [s.decode().strip() for s in sent if s.startswith(b"SKIN")]
     moods = [s.decode().strip() for s in sent if s.startswith(b"MOOD")]
     today_ = skin_line(skin(datetime.now())).decode().strip()

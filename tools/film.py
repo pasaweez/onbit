@@ -2,7 +2,7 @@
 
   uv run --with pyserial --with pillow --with psutil --with pyobjc-framework-Cocoa --with pyobjc-framework-CoreText --no-project python tools/film.py
 
-Writes docs/moods.png, docs/day.png, docs/outfits.png, docs/dressing.png, docs/threads.png, docs/jobs.png, docs/timer.png, docs/onbit.gif, docs/sessions.gif, and docs/garden.gif. Needs clang++ and ffmpeg."""
+Writes docs/moods.png, docs/day.png, docs/outfits.png, docs/dressing.png, docs/threads.png, docs/jobs.png, docs/dots.gif, docs/timer.png, docs/onbit.gif, docs/sessions.gif, and docs/garden.gif. Needs clang++ and ffmpeg."""
 import io, math, os, pathlib, subprocess, sys
 from datetime import datetime
 from PIL import Image
@@ -31,6 +31,7 @@ def light(night, part):
 
 
 WEAR = s.WEEK[1]
+DOTS = False  # the dot theme
 
 
 JOBS = "any",
@@ -39,6 +40,8 @@ JOBS = "any",
 def film(night, part, *steps, ms=50, at=None):
     """Frames for steps of (mood, act, seconds) or (mood, act, seconds, sessions). at: a real time in Bangkok, instead of night and part."""
     air = s.sky(at) if at else light(night, part)
+    if DOTS:
+        air |= {"night": True, "light": 0, "colors": s.DOTS.split(), "dots": True}
     steps = [(*step, 1)[:4] for step in steps]
     works = lambda m: m in ("work", "ask", "done", "fail")
     args = [f"{MOOD[m]}:{ACT.get(a, -1)}:{sec}:{n}:{SUBS if works(m) else 0}:{HOURS}:{int(a == 'cat')}" for m, a, sec, n in steps]
@@ -92,6 +95,13 @@ if __name__ == "__main__":
         jobs.append(film(j in ("think", "lead"), 30, ("work", "calm", 8.6))[-1])
     JOBS = "any",
     sheet(jobs, 4, R / "docs/jobs.png")
+    DOTS, WEAR = True, ("beanie", "5DB7F5")
+    JOBS = "code",
+    dark = film(1, 62, ("work", "calm", 5))
+    JOBS = "any",
+    dark += film(1, 62, ("ask", "", 3)) + film(1, 62, ("idle", "calm", 1), ("idle", "dance", 7)) + film(1, 62, ("wait", "calm", 1), ("wait", "book", 7)) + film(1, 62, ("sleep", "", 6))
+    gif(dark, R / "docs/dots.gif")
+    DOTS, WEAR = False, s.WEEK[1]
     timers = []
     for state, night, m, sec in (("1 0 0 0 0", 0, "idle", 3), ("2 0 400 0 1", 0, "work", 6), ("2 0 60 1 4", 0, "work", 6), ("2 5 900 0 0", 1, "wait", 6)):
         os.environ["TIMER"] = state  # see tools/sim/sim.cpp

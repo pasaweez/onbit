@@ -56,6 +56,22 @@ struct Dots {
     if (y < 0 || y >= H) return;
     for (int x = 0; x < W; x++) if (at[y][x] == from && (bayer[y & 3][x & 3] + .5f) / 16 < amount) at[y][x] = to;
   }
+  // The dot theme: behind the robot is a print of round dots, one for each 4x4 pixels. 0 is no dot, 3 is the largest.
+  // CLEAR in at[] means that nothing stands there, so the print shows.
+  static const int PW = W / 2, PH = H / 2;
+  static const uint8_t CLEAR = 255;
+  uint8_t print[PH][PW];
+  void showPrint() {
+    static const uint8_t SHAPE[4][4] = {{0, 0, 0, 0}, {0, 2, 0, 0}, {0, 6, 6, 0}, {6, 15, 15, 6}};  // for each size, which pixels of the four rows are on
+    uint8_t* out = (uint8_t*)stage.getBuffer();
+    for (int y = 0; y < STAGE_H; y++) for (int x = 0; x < W; x++) {
+      const uint8_t c = at[y / 2][x];
+      if (c != CLEAR) { *out++ = c * 17; continue; }
+      const uint8_t size = print[y / 4][x / 2], two = SHAPE[size][y & 3] >> (x & 1 ? 0 : 2), on = size > 1 ? C_HILL : C_SOIL;
+      *out++ = (two & 2 ? on : C_SKY) << 4 | (two & 1 ? on : C_SKY);
+    }
+    stage.pushSprite(0, STAGE_Y);
+  }
   void show() {  // two 4-bit dots are one byte
     uint8_t* out = (uint8_t*)stage.getBuffer();
     for (int y = 0; y < H; y++, out += W * 2) {
@@ -216,6 +232,8 @@ enum Act { CALM, STROLL, BALL, PLANT, BOOK, ROPE, DANCE, SNACK, CHASE, STRETCH, 
 static const uint8_t SECONDS[ACTS] = {0, 5, 9, 10, 10, 8, 8, 9, 10, 5, 5, 4, 5, 4, 3, 5};
 
 static bool night;
+static bool dots;            // the dot theme: a dark print of dots in place of the landscape
+static uint8_t thin() { return dots ? C_GREY : C_INK; }  // for a dark line with nothing behind it: on the dark theme nobody would see it
 static float dayPart = .5f;  // 0 at the start of this day or night, 1 at its end
 static float high = .8f;     // of the sun or the moon, 0 on the horizon, 1 over your head
 static uint32_t want[16];    // the palette for this minute
@@ -240,11 +258,12 @@ static void jump(float t, float period, float height, Pose& p) {
   } else p.tall = 1 - .2f * sinf((v - .8f) / .2f * 3.14f);
 }
 
-// "SKY <night> <part 0-100> <height 0-100> <light 0-100> <sky> <ground> <bushes> <hills> <clouds>", colors in hex.
+// "SKY <night> <part 0-100> <height 0-100> <light 0-100> <sky> <ground> <bushes> <hills> <clouds> <1: dot theme>", colors in hex.
+// The last number may be missing, so an old Mac script works with this firmware, and the other way round.
 static bool setSky(const char* line) {
-  unsigned n, p, h, light, c[5];
-  if (sscanf(line, "SKY %u %u %u %u %x %x %x %x %x", &n, &p, &h, &light, c, c + 1, c + 2, c + 3, c + 4) != 9) return false;
-  night = n; dayPart = min(p, 100u) / 100.0f; high = min(h, 100u) / 100.0f;
+  unsigned n, p, h, light, c[5], print = 0;
+  if (sscanf(line, "SKY %u %u %u %u %x %x %x %x %x %u", &n, &p, &h, &light, c, c + 1, c + 2, c + 3, c + 4, &print) < 9) return false;
+  night = n; dots = print; dayPart = min(p, 100u) / 100.0f; high = min(h, 100u) / 100.0f;
   const float dark = 1 - min(light, 100u) / 100.0f;
   for (int i = 0; i < 16; i++) {
     want[i] = 0;
@@ -342,6 +361,48 @@ static void sky(float t) {
     px.fillRect(gx, GROUND - 3, 2, 4, C_GROUND);
     px.fillRect(gx + 3 + w, GROUND - 6, 2, 7, C_GROUND);
   }
+}
+
+// The landscape of the dot theme: a hut in the snow, a moon, hills, and a slow wind. All of it is our own picture: take no
+// character or scene from a game or a video, because this repo is public. One pine is ten agent hours. Flowers are too small for dots.
+static void snowNight(float t) {
+  static const uint8_t bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+  const int G = GROUND / 4;
+  px.fillSprite(px.CLEAR);
+  auto put = [](int x, int y, int size) { if (x >= 0 && y >= 0 && x < px.PW && y < px.PH) px.print[y][x] = size; };
+  float hill[Dots::PW];
+  for (int x = 0; x < px.PW; x++) {
+    hill[x] = 20 + 5 * sinf(x * .075f + 2.2f) + 2.5f * sinf(x * .19f);
+    const float bend = x * .055f + t * .12f + sinf(x * .1f - t * .07f);  // once for each column, because sinf() is slow on the board
+    for (int y = 0; y < px.PH; y++) {
+      const float b = (bayer[y & 3][x & 3] + .5f) / 16;
+      const float v = y == G ? 2 : y > G ? .9f + .5f * sinf(x * .3f + y) : y > hill[x] ? (y - hill[x] < 1.2f ? 1.5f : .28f) : .75f * sinf(bend + y * .21f) - .15f;
+      put(x, y, v > b + 1 ? 3 : v > b + .45f ? 2 : v > b);
+    }
+  }
+  const int mx = 6 + dayPart * 68, my = 14 - high * 9;  // the moon goes its way by day too, because this theme is always dark
+  for (int y = -4; y <= 4; y++) for (int x = -4; x <= 4; x++) {
+    const int d = x * x + y * y, at = mx + x;
+    if (d <= 17 && at >= 0 && at < px.PW && my + y <= hill[at]) put(at, my + y, d > 9 || (x + y * 2) % 5 ? 3 : 1);
+  }
+  static const int8_t AT[] = {72, 41, 62, 50, 77, 35}, TALL[] = {17, 11, 13, 9, 10, 8};
+  for (int k = 0; k < 6 && grown >= 10 * (k + 1); k++) {
+    for (int j = 0; j < TALL[k]; j++) {
+      const int left = TALL[k] - j, w = left * .32f + left % 4 * .5f;
+      for (int x = -w - 1; x <= w + 1; x++) put(AT[k] + x, G - 2 - j, abs(x) > w ? 0 : abs(x) == w ? 3 : 1 + (x + j) % 2);
+    }
+    put(AT[k], G - 1, 3);
+  }
+  const int L = 5, R = 27, TOP = 10;  // the hut: walls, and the top of the roof
+  for (int x = L - 3; x <= R + 3; x++) {
+    const int roof = TOP + abs(x - (L + R) / 2) / 2;
+    for (int y = roof; y < G; y++) if (y <= roof + 1 || (x >= L && x <= R)) put(x, y, y <= roof + 1 || x == L || x == R ? 3 : 0);
+  }
+  for (int y = 7; y < 12; y++) for (int x = 21; x < 24; x++) put(x, y, x == 22 ? 1 : 3);  // chimney
+  for (int y = 19; y < 25; y++) for (int x = 8; x < 15; x++) put(x, y, x == 8 || x == 11 || x == 14 || y == 19 || y == 21 || y == 24 ? 3 : 1);  // window
+  for (int y = 20; y < G; y++) for (int x = 18; x < 24; x++) put(x, y, x == 18 || x == 23 || y == 20 ? 2 : 0);  // door
+  for (int k = 0; k < 5; k++) { const float v = part(t, 7, k / 5.0f); put(22 + sinf(v * 5 + k) * 1.5f + v * 4, 6 - v * 8, v < .5f ? 3 : 2); }  // smoke
+  for (int k = 0; k < 34; k++) { const float v = part(t, 9 + k % 5 * 2, k * .37f); put((int)(k * 23 + sinf(v * 7 + k) * 2 + v * 6) % px.PW, v * G, k % 3 ? 2 : 3); }  // snow
 }
 
 // The garden is a count that you can see. The last flower is as tall as the part of the hour that is done.
@@ -494,7 +555,7 @@ static void jobTools(Job job, float t, float out, int cx, int G, int hand, int d
       if (v > .75f) { const float s = clamp01(v * 4 - 3); box(60, G - 46 - 14 * s, 20, 14 * s, C_RED); if (s == 1) { box(58, G - 64, 24, 4, C_INK); box(68, G - 54, 6, 8, C_AMBER); } }
       const float s = fresh(t);
       if (s > 0) { box(50, G - 88, 56, 50 * s, C_WHITE); if (s < 1) box(50, G - 88 + 48 * s, 56, 2, C_GREY); }
-      for (int i = 0; i <= 20; i++) box(40 + (tipX - 40) * i / 20, hand + 6 + (G - tipY - hand - 6) * i / 20, 4, 4, C_INK);
+      for (int i = 0; i <= 20; i++) box(40 + (tipX - 40) * i / 20, hand + 6 + (G - tipY - hand - 6) * i / 20, 4, 4, thin());
       box(tipX - 2, G - tipY - 2, 8, 8, v < .25f || s > 0 ? C_EYE : v < .5f ? C_GREEN : v < .75f ? C_AMBER : C_RED);
       break;
     }
@@ -518,7 +579,7 @@ static void jobTools(Job job, float t, float out, int cx, int G, int hand, int d
       }
       px.fillRect(gx - 14, gy - 18, 8, 4, C_WHITE);
       const int mx = side(60), my = hand - 6;
-      for (int i = 0; i < 5; i++) px.fillRect(mx - dir * (8 + i * 3) - 2, my + 8 + i * 3, 6, 6, C_INK);
+      for (int i = 0; i < 5; i++) px.fillRect(mx - dir * (8 + i * 3) - 2, my + 8 + i * 3, 6, 6, thin());
       px.fillCircle(mx, my, 13, C_INK); px.fillCircle(mx, my, 9, C_EYE); px.fillRect(mx - 6, my - 6, 4, 4, C_WHITE);
       break;
     }
@@ -539,7 +600,7 @@ static void jobTools(Job job, float t, float out, int cx, int G, int hand, int d
     case PONDER: {
       for (int k = 0; k < 2; k++) px.fillCircle(side(50 + k * 12), 44 - k * 10, (3 + k * 2) * out, C_WHITE);
       const int bx = side(92); px.fillEllipse(bx, 20, 34 * out, 16 * out, C_WHITE);
-      if (out == 1) for (int k = 0; k < 3; k++) px.fillRect(bx - 16 + k * 13, 18 - 4 * ((int)(t * 2.5f) % 4 == k), 6, 6, C_INK);
+      if (out == 1) for (int k = 0; k < 3; k++) px.fillRect(bx - 16 + k * 13, 18 - 4 * ((int)(t * 2.5f) % 4 == k), 6, 6, thin());
       break;
     }
     case LEAD: {  // a megaphone for the helpers
@@ -560,7 +621,7 @@ static void jobTools(Job job, float t, float out, int cx, int G, int hand, int d
         else if (k > now || part(t, .4f, 0) < .5f) px.fillRect(x + 2, y + 2, 6, 6, k == now ? C_AMBER : C_GREY);
         px.fillRect(x + 16, y + 2, 26 + k * 7 % 12, 6, k < now ? C_GREEN : k == now ? C_INK : C_GREY);
       }
-      if (now < 4) { const int y = G - 77 + now * 15; for (int i = 0; i <= 8; i++) box(38 + i, hand + 6 + (y - hand - 6) * i / 8, 6, 4, C_INK); }
+      if (now < 4) { const int y = G - 77 + now * 15; for (int i = 0; i <= 8; i++) box(38 + i, hand + 6 + (y - hand - 6) * i / 8, 6, 4, thin()); }
       break;
     }
     case LOOK: {  // a photo in the hand, and then the next one
@@ -846,8 +907,8 @@ static void drawMascot(Mood mood, uint32_t since) {
   } else if ((out -= dt * 5) <= 0 && (c.lap < .2f || next <= CODING || next > JOB_COUNT)) { thing = next; thingDir = dir; out = clock = 0; }
   out = max(0.0f, out);
 
-  sky(t);
-  garden(t, dt);
+  if (dots) snowNight(t);
+  else { sky(t); garden(t, dt); }
   const int cx = x + c.dx, G = GROUND + 2;
   const float base = G - c.y;
   auto handY = [&](float arm) { return (int)(G - (36 + 6 * lroundf(4 * arm)) * c.tall * c.zoom - c.y); };  // the row where bot() draws it
@@ -982,7 +1043,7 @@ static void drawMascot(Mood mood, uint32_t since) {
     }
     case ROPE: rope(true); break;
     case DANCE:
-      for (int k = 0; k < 4; k++) { const float v = part(a, 2.4f, k / 4.0f); art(NOTE, 5, cx + (k % 2 ? 60 : -80) + sinf(v * 6 + k) * 8, 84 - v * 80, 4, k % 3 == 0 ? C_BLUE : k % 3 == 1 ? C_RED : C_INK); }
+      for (int k = 0; k < 4; k++) { const float v = part(a, 2.4f, k / 4.0f); art(NOTE, 5, cx + (k % 2 ? 60 : -80) + sinf(v * 6 + k) * 8, 84 - v * 80, 4, k % 3 == 0 ? C_BLUE : k % 3 == 1 ? C_RED : thin()); }
       break;
     case SNACK:
       if (u < .8f) {
@@ -1042,5 +1103,5 @@ static void drawMascot(Mood mood, uint32_t since) {
 
   crew(t, dt);
   if (timed) timerFace(now);
-  px.show();
+  if (dots) px.showPrint(); else px.show();
 }

@@ -21,6 +21,8 @@ static int test() {
   t.press('B', n); t.press('C', n); assert(t.state == T_OFF);
   t.item = TIME_COUNT - 1; t.open(n); t.press('B', n); assert(go(7265) == 0 && t.shown(n) == 7265);  // counts up
   t.press('B', n); t.press('C', n); t.open(n); go(31); assert(t.state == T_OFF);
+  assert(setSky("SKY 1 50 80 0 12130F 12130F 55564F 8C8D84 F2F0E6 1") && dots);
+  assert(setSky("SKY 1 50 80 0 232A5C 1E3A3A 152B2C 2F3A72 F2F0E6") && !dots && !setSky("SKY 1 50"));  // an old Mac script sends no theme
   puts("ok"); return 0;
 }
 
