@@ -18,6 +18,7 @@ The pictures come from the code that draws the screen, not from a camera. The th
 - **Watches your websites.** The robot smokes when one of them is down.
 - **Follows the day.** The light follows the real sun in Bangkok, or a place that you set. The robot has a hat for each day of the week and for eight feasts.
 - **Keeps time.** Press C for a Pomodoro, a countdown, or a stopwatch. The robot reads with you. This works without a Mac too.
+- **Is a clock without the Mac.** On power alone it shows the date and the time, and the robot lives on a farm. The camera follows it to the field, the town, and the river.
 - **Sleeps.** After 15 minutes without work, the robot sleeps and the screen gets dark.
 
 ![Eleven jobs: code, documents, pictures, reading, the web, commands, thinking, leading helpers, tests, advice from an owl, and photos](docs/jobs.png)
@@ -25,6 +26,8 @@ The pictures come from the code that draws the screen, not from a camera. The th
 ![The list of threads, and the pages of three threads](docs/threads.png)
 
 ![The timer: picking a Pomodoro, focus, a long break, and a 30 minute timer at night](docs/timer.png)
+
+![The clock mode: field, town, river, mine, barn, beach, forest, and home by day and by night](docs/farm.png)
 
 The [guide](docs/guide.md) explains every icon, pose, and hat.
 
@@ -50,7 +53,7 @@ The [guide](docs/guide.md) explains every icon, pose, and hat.
    mac/start.sh
    ```
 
-The first build takes a minute or two. The board then says "Waiting for the Mac", and the robot comes up after `start.sh`. If it does not, look in `~/Library/Logs/onbit.log`. The line `connected /dev/cu.usbserial-...` means that the Mac found the board.
+The first build takes a minute or two. The board then shows the [clock mode](docs/guide.md#clock-mode), and the robot comes up after `start.sh`. If it does not, look in `~/Library/Logs/onbit.log`. The line `connected /dev/cu.usbserial-...` means that the Mac found the board.
 
 `start.sh` runs until you log out. To stop it, use `launchctl remove onbit`.
 
@@ -83,11 +86,13 @@ More settings are at the top of `mac/status.py`, such as the volume and the plac
 2. It draws the text as small pictures and sends them over USB with the name of a mood.
 3. The board draws and moves the robot itself, about 30 times a second.
 
-Your thread titles and messages go only to the board, over USB. The script uses the internet for three things:
+Your thread titles and messages go only to the board, over USB. The script on the Mac uses the internet for three things:
 
 - It opens each website in `~/.config/onbit/sites` once a minute.
 - It opens a test page of Apple once a minute, to see if the Mac is online.
 - It asks your CLIProxyAPI hub what is left of your Claude plans, if you [set one up](docs/guide.md#show-what-is-left-of-your-claude-plans).
+
+The board uses the internet only to get the time, and only after you give it your Wi-Fi.
 
 ## Limits
 
@@ -106,7 +111,7 @@ You can see a change without a board. `tools/film.py` runs the same `scene.h` on
 uv run --with pyserial --with pillow --with psutil --with pyobjc-framework-Cocoa --with pyobjc-framework-CoreText --no-project python tools/film.py
 ```
 
-You see the new pictures in `docs/`. To test the rules of the Mac side, run `uv run mac/status.py --test`. To test the timer, run `tools/sim/test.sh`. Each prints `ok`.
+You see the new pictures in `docs/`. To test the rules of the Mac side, run `uv run mac/status.py --test`. To test the timer and the clock mode, run `tools/sim/test.sh`. For pictures of the clock mode, run `tools/farm_film.py`. Each prints `ok`.
 
 Where this goes: [the vision](docs/vision.md). Ideas for later are in [specs/companion-modes/spec.md](specs/companion-modes/spec.md).
 

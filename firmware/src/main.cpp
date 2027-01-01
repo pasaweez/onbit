@@ -9,15 +9,21 @@
 // "SND ask 180" and "SND done 180" play a tune at that volume (0 to 255).
 // Sends "BTN A", "BTN B" or "BTN C" on a press, "BTN M" when B is held, "BTN H" when A is held on the robot screen.
 // A timer runs on the board alone (timer.h). C opens it on the robot screen, or when there is no Mac.
-// Replies "OK" or "ERR <why>". With no message for 30 s it says so, so an old
+// "TIME <local seconds since 1970>" sets the clock. "WIFI <name>\t<password>" saves the network for the clock (tools/wifi.py). No name: forget it.
+// Replies "OK" or "ERR <why>". With no message for 30 s the clock mode comes up (farm.h), so an old
 // green screen can never pass for a live one.
 #include <M5Unified.h>
 #include <esp_rom_crc.h>
+#include <Preferences.h>
+#include <WiFi.h>
+#include <esp_sntp.h>
+#include <sys/time.h>
 #include "scene.h"
+#include "farm.h"
 
 static const size_t MAX_PNG = 60000, RX_BUFFER = 16384;
 static const uint32_t STALE_MS = 30000, DIM_MS = 15 * 60000;
-static const int BRIGHT = 90, DIM = 12;  // of 255
+static const int BRIGHT = 90, DIM = 12, CLOCK_NIGHT = 25;  // of 255. The clock stays readable in a dark room.
 static int light = BRIGHT;
 static bool dim;
 static uint32_t lastMsg;
@@ -28,15 +34,65 @@ static size_t pngLen;          // a picture that is still on its way
 static uint32_t pngCrc, pngAt;
 static int pngY;
 
-static void notice(const char* a, const char* b) {
-  mood = OFF;
-  M5.Display.fillScreen(TFT_BLACK);
-  M5.Display.setTextColor(TFT_ORANGE, TFT_BLACK);
-  M5.Display.setTextDatum(middle_center);
-  M5.Display.drawString(a, 160, 105);
-  M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-  M5.Display.drawString(b, 160, 140);
-  M5.Display.drawString("Timer", 254, 220);  // above button C
+extern const uint8_t FARM_PIX[] asm("_binary_art_farm_pix_start");
+static Preferences saved;  // the network, and the day the robot moved in
+
+// The board has no clock that lives without power, so the time comes from the internet after each start.
+// Wi-Fi is on only for that: a few seconds at the start, and then every six hours. Between, the clock drifts by about a second a day at most.
+static const int ZONE = 7 * 3600;  // Bangkok, no summer time
+static const uint32_t SYNC_MS = 6 * 3600000, TRY_MS = 30000, AGAIN_MS = 5 * 60000;
+static bool knownTime() { return time(nullptr) > 1700000000; }
+static uint32_t localTime() { return knownTime() ? time(nullptr) + ZONE : 10 * 3600 + millis() / 1000; }  // not known: the farm starts at 10 in the morning
+static void syncClock(uint32_t now) {
+  static uint32_t nextAt = 0, triedAt; static bool trying, listens;
+  static volatile uint8_t why;  // the reason of the last failed try, from the Wi-Fi driver
+  if (!trying) {
+    if ((int32_t)(now - nextAt) < 0) return;
+    const String name = saved.getString("ssid", "");
+    if (!name.length()) { nextAt = now + AGAIN_MS; return; }
+    if (!listens) { listens = true; WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t e) { why = e.wifi_sta_disconnected.reason; }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED); }
+    why = 0;
+    WiFi.persistent(false); WiFi.mode(WIFI_STA); WiFi.begin(name.c_str(), saved.getString("pass", "").c_str());
+    sntp_set_sync_status(SNTP_SYNC_STATUS_RESET);
+    configTime(0, 0, "pool.ntp.org", "time.google.com");
+    trying = true; triedAt = now;
+    return;
+  }
+  const bool done = sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED;
+  if (!done && now - triedAt < TRY_MS) return;
+  // NO_AP_FOUND: no such name on 2.4 GHz. AUTH_FAIL or a HANDSHAKE_TIMEOUT: most often a wrong password.
+  Serial.printf("WIFI %s %s, free memory %u\n", done ? "time is set" : WiFi.status() == WL_CONNECTED ? "no time" : "no network:", done || !why ? "" : WiFi.disconnectReasonName((wifi_err_reason_t)why), (unsigned)ESP.getFreeHeap());
+  esp_sntp_stop(); WiFi.disconnect(true); WiFi.mode(WIFI_OFF);
+  trying = false; nextAt = now + (done ? SYNC_MS : AGAIN_MS);
+}
+
+static uint32_t clockMs;  // how long the last picture took
+static void drawClock(uint32_t now) {
+  int weeks = 0;
+  const uint32_t s = localTime();
+  if (knownTime()) {
+    static uint32_t since = saved.getUInt("since", 0);
+    if (!since) saved.putUInt("since", since = s / 86400);
+    weeks = ((int)(s / 86400) - (int)since) / 7;
+  }
+  farm::robotFarm.draw(s, knownTime(), now, weeks);
+  // Sends only the rows that changed. A new light or a moving camera changes them all.
+  // It keeps a checksum of each row, not the last picture: those 19 KB are needed so that a tune and the PNG decoder fit in memory together.
+  static uint32_t shown[farm::H]; static uint16_t out[2][320];
+  bool send = false;
+  M5.Display.startWrite();
+  for (int r = 0; r < 240; r++) {
+    if (r % 2 == 0) {  // one row of dots is two rows of the screen
+      const uint32_t sum = esp_rom_crc32_le(0, farm::at[r / 2], farm::W);
+      send = farm::redraw || sum != shown[r / 2]; shown[r / 2] = sum;
+    }
+    if (!send) continue;
+    farm::line(r, out[r & 1]);
+    M5.Display.pushImage(0, r, 320, 1, (const lgfx::rgb565_t*)out[r & 1]);
+  }
+  M5.Display.endWrite();
+  farm::redraw = false;
+  clockMs = millis() - now;
 }
 
 // The robot without the Mac: sky above and ground below, with nothing that can be old.
@@ -53,7 +109,10 @@ struct Note { float hz, at, len; };
 static const Note TUNE_ASK[] = {{783.99f, 0, .5f}, {1174.66f, .15f, .7f}, {783.99f, .56f, .5f}, {1174.66f, .71f, 1.2f}};
 static const Note TUNE_DONE[] = {{659.26f, 0, .5f}, {783.99f, .11f, .6f}, {1046.50f, .24f, 1.4f}};
 static const Note TUNE_TIME[] = {{880, 0, .3f}, {880, .3f, .3f}, {1318.51f, .6f, 1.1f}};
-static const int RATE = 12000;
+// A tune needs one free piece of memory, 2 bytes for each sample: 31 KB for the 1.9 s of TUNE_ASK. The PNG decoder keeps 45 KB after the
+// first picture, and the largest piece is then 39 KB (measured, the line "FARM" shows it). Without room for both, the answer is "ERR sound" or "ERR png". After you add a large array, test a picture, then "SND ask 180".
+// Not lower: the highest tone in the tunes is 3970 Hz, and a tone needs two samples.
+static const int RATE = 8000;
 static int16_t* tune;
 
 static void stopTune() {
@@ -103,7 +162,8 @@ void setup() {
   for (int i = 0; i < 16; i++) want[i] = PALETTE[0][i];
   M5.Display.setTextSize(2);
   M5.Display.setBrightness(light);
-  notice("OnBit", "Waiting for the Mac");
+  farm::pix = FARM_PIX;
+  saved.begin("onbit");
   stale = true;
   Serial.println("READY");
 }
@@ -128,10 +188,14 @@ void loop() {
   const bool home = mood != OFF && mood != DRESS;
   // The timer hears a button on the robot screen, and on every screen while it rings.
   auto timerTakes = [&](char b) { return (home || timer.state == T_RING) && timer.press(b, now); };
-  if (M5.BtnA.wasPressed() && !(slowA = home) && !timerTakes('A')) Serial.println("BTN A");
+  const bool clockOn = stale && timer.state == T_OFF;
+  if (M5.BtnA.wasPressed() && !(slowA = home) && !timerTakes('A')) { if (clockOn) farm::robotFarm.next(now); else Serial.println("BTN A"); }
   if (slowA && M5.BtnA.wasClicked() && !timerTakes('A') && !stale) Serial.println("BTN A");
   if (slowA && M5.BtnA.wasHold()) Serial.println("BTN H");
-  if (M5.BtnB.wasClicked() && !timerTakes('B')) { Serial.println("BTN B"); if (mood != DRESS) react(LOVE, 2500); }
+  if (M5.BtnB.wasClicked() && !timerTakes('B')) {
+    if (clockOn) farm::robotFarm.pet(now);
+    else { Serial.println("BTN B"); if (mood != DRESS) react(LOVE, 2500); }
+  }
   if (M5.BtnB.wasHold()) Serial.println("BTN M");
   if (tune && !M5.Speaker.isPlaying()) stopTune();
   if (M5.BtnC.wasPressed() && !timerTakes('C')) {
@@ -139,7 +203,7 @@ void loop() {
   }
   if (timer.tick(now)) { play(TUNE_TIME, 3, 180); react(DONE_, 5000); }
   if (stale && timer.state != T_OFF && mood == OFF) alone();
-  if (stale && timer.state == T_OFF && mood != OFF) notice("OnBit", "Waiting for the Mac");
+  if (stale && timer.state == T_OFF && mood != OFF) { mood = OFF; farm::redraw = true; }  // back to the clock
   // The mascot keeps moving until the whole picture is in the buffer.
   if (pngLen) {
     if (Serial.available() >= (int)min(pngLen, RX_BUFFER - 256) || millis() - pngAt > 2000) { image(pngLen, pngCrc, pngY); pngLen = 0; }
@@ -164,10 +228,17 @@ void loop() {
     else if (sscanf(line.c_str(), "LOAD %u %u", &len, &y) == 2) { load = min(len, 99u); subs = min(y, 99u); Serial.println("OK"); }
     else if (sscanf(line.c_str(), "GROW %u", &len) == 1) { grown = min(len, 9999u) / 10.0f; Serial.println("OK"); }
     else if (line == "DIM 0" || line == "DIM 1") { dim = line == "DIM 1"; Serial.println("OK"); }
-    else if (line.startsWith("KEY ") && line.length() == 5) {  // a button for the timer, for tools/shots.py
-      if (!timer.press(line[4], millis()) && line[4] == 'C') timer.open(millis());
+    else if (line.startsWith("KEY ") && line.length() == 5) {  // a button for the timer or the clock, for tools/shots.py
+      if (clockOn && line[4] == 'A') farm::robotFarm.next(millis());
+      else if (!timer.press(line[4], millis()) && line[4] == 'C') timer.open(millis());
       Serial.println("OK");
     }
+    else if (line.startsWith("TIME ")) { const timeval at = {(time_t)strtoul(line.c_str() + 5, nullptr, 10) - ZONE, 0}; settimeofday(&at, nullptr); Serial.println("OK"); }
+    else if (line.startsWith("WIFI ") && line.indexOf('\t') >= 5) {
+      const int cut = line.indexOf('\t');
+      saved.putString("ssid", line.substring(5, cut)); saved.putString("pass", line.substring(cut + 1)); Serial.println("OK");
+    }
+    else if (line == "FARM") Serial.printf("FARM %u ms, free memory %u, least %u, largest piece %u\n", (unsigned)clockMs, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
     else if (line == "SHOT") {
       Serial.printf("SHOT %u %u %u\n", (unsigned)stage.bufferLength(), (unsigned)drawMs, (unsigned)M5.Display.getBrightness());
       Serial.write((uint8_t*)stage.getBuffer(), stage.bufferLength());
@@ -182,16 +253,19 @@ void loop() {
   }
   if (!stale && millis() - lastMsg > STALE_MS) {
     stale = true;
-    if (timer.state != T_OFF) alone(); else notice("No data from the Mac", "The last status is old");
+    if (timer.state != T_OFF) alone(); else { mood = OFF; farm::redraw = true; }
   }
   static uint32_t lightAt;
   const bool dark = timer.state != T_OFF ? false : stale ? millis() - lastMsg > DIM_MS : dim && local == OFF;  // a touch or a shake wakes it
-  const int goal = dark ? DIM : BRIGHT;
+  const bool clock = stale && timer.state == T_OFF;
+  const int goal = clock ? (farm::asleep(localTime()) ? CLOCK_NIGHT : BRIGHT) : dark ? DIM : BRIGHT;
   if (light != goal && millis() - lightAt > 20) {  // goes down slowly and comes up fast
     lightAt = millis();
     light = light > goal ? light - 1 : min(goal, light + 8);
     M5.Display.setBrightness(light);
   }
+  syncClock(millis());
+  if (clock && millis() - frameAt > 32) { frameAt = millis(); drawClock(frameAt); }
   if (mood != OFF && millis() - frameAt > 32) {
     frameAt = millis();
     float ax, ay, az;
