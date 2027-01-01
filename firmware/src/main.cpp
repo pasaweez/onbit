@@ -109,10 +109,10 @@ struct Note { float hz, at, len; };
 static const Note TUNE_ASK[] = {{783.99f, 0, .5f}, {1174.66f, .15f, .7f}, {783.99f, .56f, .5f}, {1174.66f, .71f, 1.2f}};
 static const Note TUNE_DONE[] = {{659.26f, 0, .5f}, {783.99f, .11f, .6f}, {1046.50f, .24f, 1.4f}};
 static const Note TUNE_TIME[] = {{880, 0, .3f}, {880, .3f, .3f}, {1318.51f, .6f, 1.1f}};
-// A tune needs one free piece of memory, 2 bytes for each sample: 38 KB for the 1.9 s of TUNE_ASK. The PNG decoder keeps 45 KB after the
-// first picture. Without room for both, the answer is "ERR sound" or "ERR png". After you add a large array, test a picture, then "SND ask 180".
-// Not under 8000: the highest tone in the tunes is 3970 Hz, and a tone needs two samples.
-static const int RATE = 10000;
+// A tune needs one free piece of memory, 2 bytes for each sample: 31 KB for the 1.9 s of TUNE_ASK. The PNG decoder keeps 45 KB after the
+// first picture, and the largest piece is then 39 KB (measured, the line "FARM" shows it). Without room for both, the answer is "ERR sound" or "ERR png". After you add a large array, test a picture, then "SND ask 180".
+// Not lower: the highest tone in the tunes is 3970 Hz, and a tone needs two samples.
+static const int RATE = 8000;
 static int16_t* tune;
 
 static void stopTune() {
