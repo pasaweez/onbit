@@ -103,7 +103,10 @@ struct Note { float hz, at, len; };
 static const Note TUNE_ASK[] = {{783.99f, 0, .5f}, {1174.66f, .15f, .7f}, {783.99f, .56f, .5f}, {1174.66f, .71f, 1.2f}};
 static const Note TUNE_DONE[] = {{659.26f, 0, .5f}, {783.99f, .11f, .6f}, {1046.50f, .24f, 1.4f}};
 static const Note TUNE_TIME[] = {{880, 0, .3f}, {880, .3f, .3f}, {1318.51f, .6f, 1.1f}};
-static const int RATE = 12000;
+// A tune needs one free piece of memory, 2 bytes for each sample. With the Wi-Fi code and the picture decoder in memory, the largest piece
+// is 45 KB (the line "FARM" shows it). At 12000 the 1.9 s of TUNE_ASK need 46 KB, and the board was silent. At 10000 they need 38 KB.
+// Not under 8000: the highest tone in the tunes is 3970 Hz, and a tone needs two samples.
+static const int RATE = 10000;
 static int16_t* tune;
 
 static void stopTune() {
@@ -229,7 +232,7 @@ void loop() {
       const int cut = line.indexOf('\t');
       saved.putString("ssid", line.substring(5, cut)); saved.putString("pass", line.substring(cut + 1)); Serial.println("OK");
     }
-    else if (line == "FARM") Serial.printf("FARM %u ms, free memory %u, least %u\n", (unsigned)clockMs, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap());
+    else if (line == "FARM") Serial.printf("FARM %u ms, free memory %u, least %u, largest piece %u\n", (unsigned)clockMs, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
     else if (line == "SHOT") {
       Serial.printf("SHOT %u %u %u\n", (unsigned)stage.bufferLength(), (unsigned)drawMs, (unsigned)M5.Display.getBrightness());
       Serial.write((uint8_t*)stage.getBuffer(), stage.bufferLength());
