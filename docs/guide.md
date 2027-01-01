@@ -137,6 +137,18 @@ You can pick the hat and the color yourself. Hold A on the robot screen. The rob
 
 ![Eight outfits in the dressing room, by day and by night](dressing.png)
 
+## Dot theme
+
+![The robot types, asks, dances, reads, and sleeps in front of a hut made of grey dots](dots.gif)
+
+The second look of the robot screen is dark all day. The place is a print of grey dots, and only the robot and its things have color. To change the theme, hold A for the dressing room, then hold B. It is saved at once, in `~/.config/onbit/theme`, and the same buttons bring the landscape back.
+
+- **Pines** are the agent hours of today: one for each ten hours, up to six. There are no flowers, because they are too small for dots.
+- **The moon** goes its way by day too, as far as the real sun.
+- The thread list turns dark too. The [clock mode](#clock-mode) keeps its farm.
+
+The picture is `snowNight()` in `firmware/src/scene.h`, and its colors are `DOTS` in `mac/status.py`. The style of a print of dots comes from the live stream [Claude FM](https://www.youtube.com/watch?v=tRsQsTMvPNg). The hut and the rest are our own drawing.
+
 ## Light
 
 ![One day in Bangkok, 29 December, from 05:30 to 23:00](day.png)
@@ -153,6 +165,7 @@ Your own values are files in `~/.config/onbit/`. You need none of them to start.
 |---|---|
 | `sites` | The websites to watch, one address in a line |
 | `outfit` | The outfit from the dressing room |
+| `theme` | `dots` for the [dot theme](#dot-theme). No file: the landscape |
 | `hub-url`, `hub.env`, `accounts` | [Your Claude plans](#show-what-is-left-of-your-claude-plans) |
 
 Change these at the top of `mac/status.py`, or search for the name. Then run `mac/start.sh` again.

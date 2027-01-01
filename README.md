@@ -72,7 +72,7 @@ Ask me which websites to watch. Stop and ask me before you flash, because it rep
 | B | Pet the robot | Open the thread | Back to the list | Next color |
 | C | Open the timer | Down | The next thread | Save and leave |
 | Hold A | Open the dressing room | | | |
-| Hold B | Sound on or off | Sound on or off | Sound on or off | Sound on or off |
+| Hold B | Sound on or off | Sound on or off | Sound on or off | Next [theme](docs/guide.md#dot-theme) |
 
 Shake the board to make the robot dizzy.
 

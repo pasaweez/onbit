@@ -1,7 +1,7 @@
 // Status screen for M5Stack Gray. The Mac draws; this only shows PNG frames.
 // Protocol at 230400 baud: "IMG <bytes> <crc32 hex> <y>\n" + PNG, or "PING\n".
 // "MOOD work" shows the mascot between the header and the speech box; "MOOD off" hides it.
-// "SKY <1 at night> <0 to 100>" sets the colors and how far the sun or the moon is on its way.
+// "SKY <1 at night> <0 to 100>" sets the colors, how far the sun or the moon is on its way, and the theme (setSky in scene.h).
 // "LOAD <n> <m>" is how many sessions and subagents work now. It changes the way the robot works.
 // "GROW <n>" is the agent hours of today, times ten. The garden grows with them.
 // "DIM 1" turns the light down and "DIM 0" turns it up. With no data for 15 minutes the board does it alone.
